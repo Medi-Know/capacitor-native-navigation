@@ -1,32 +1,25 @@
 package app.capgo.nativenavigation;
 
 import android.graphics.Canvas;
-import android.graphics.ColorMatrix;
-import android.graphics.ColorMatrixColorFilter;
 import android.graphics.RecordingCanvas;
 import android.graphics.RenderEffect;
 import android.graphics.RenderNode;
 import android.graphics.RuntimeShader;
-import android.graphics.Shader;
 import android.os.Build;
 import android.view.View;
 import androidx.annotation.RequiresApi;
 
-/** Blurs the page for one glass view and, from Android 13, bends it along the rim like a lens. */
-@RequiresApi(Build.VERSION_CODES.S)
-final class GlassBlur {
-
-    /** Slightly livelier colours, as the system material shows them. */
-    private static final float SATURATION = 1.5f;
+/** Bends the blurred page along the rim of one glass view, like a lens. */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+final class GlassLens {
 
     /**
      * `rim` is the width of the bent zone. A point there shows the page from further inside, which
      * is what the thick edge of a glass drop does.
      */
-    private static final String LENS_SHADER = """
+    private static final String SHADER = """
         uniform shader content;
         uniform float2 size;
-        uniform float pad;
         uniform float radius;
         uniform float rim;
 
@@ -37,7 +30,7 @@ final class GlassBlur {
         }
 
         half4 main(float2 coord) {
-            float2 p = coord - pad;
+            float2 p = coord;
             float inside = -edgeDistance(p);
             if (inside >= rim) {
                 return content.eval(coord);
@@ -54,33 +47,22 @@ final class GlassBlur {
         }
         """;
 
-    private final RenderNode node = new RenderNode("nativeNavigationGlass");
-    private final float radius;
-    private final int pad;
+    private final RenderNode node = new RenderNode("nativeNavigationLens");
     private String effectKey = "";
 
-    GlassBlur(float radius) {
-        this.radius = radius;
-        this.pad = (int) Math.ceil(radius * 2f);
-    }
-
-    /** Draws the blurred page behind `target` into `canvas`; `rim` 0 leaves the lens out. */
+    /** Draws the page behind `target` into `canvas`, bent within `rim` of the edge. */
     void draw(Canvas canvas, View target, GlassBackdrop backdrop, float cornerRadius, float rim) {
         int width = target.getWidth();
         int height = target.getHeight();
-        node.setPosition(0, 0, width + 2 * pad, height + 2 * pad);
+        node.setPosition(0, 0, width, height);
         updateEffect(width, height, cornerRadius, rim);
         RecordingCanvas recording = node.beginRecording();
         try {
-            recording.translate(pad, pad);
             backdrop.draw(recording, target);
         } finally {
             node.endRecording();
         }
-        int save = canvas.save();
-        canvas.translate(-pad, -pad);
         canvas.drawRenderNode(node);
-        canvas.restoreToCount(save);
     }
 
     private void updateEffect(int width, int height, float cornerRadius, float rim) {
@@ -89,25 +71,10 @@ final class GlassBlur {
             return;
         }
         effectKey = key;
-        ColorMatrix saturation = new ColorMatrix();
-        saturation.setSaturation(SATURATION);
-        RenderEffect effect = RenderEffect.createColorFilterEffect(
-            new ColorMatrixColorFilter(saturation),
-            RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
-        );
-        if (rim > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            effect = RenderEffect.createChainEffect(lens(width, height, cornerRadius, rim), effect);
-        }
-        node.setRenderEffect(effect);
-    }
-
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private RenderEffect lens(int width, int height, float cornerRadius, float rim) {
-        RuntimeShader shader = new RuntimeShader(LENS_SHADER);
+        RuntimeShader shader = new RuntimeShader(SHADER);
         shader.setFloatUniform("size", width, height);
-        shader.setFloatUniform("pad", pad);
         shader.setFloatUniform("radius", cornerRadius);
         shader.setFloatUniform("rim", rim);
-        return RenderEffect.createRuntimeShaderEffect(shader, "content");
+        node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"));
     }
 }

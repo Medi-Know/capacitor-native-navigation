@@ -18,7 +18,6 @@ import android.widget.FrameLayout;
  */
 final class GlassView extends FrameLayout {
 
-    private static final float BLUR_DP = 9f;
     private static final float RIM_DP = 12f;
     private static final float SHADOW_RADIUS_DP = 18f;
     private static final float SHADOW_OFFSET_DP = 6f;
@@ -29,7 +28,7 @@ final class GlassView extends FrameLayout {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path shape = new Path();
-    private final GlassBlur blur;
+    private final GlassLens lens;
     private float fixedCornerRadius = -1f;
     private Integer fill;
     private boolean isMenu = false;
@@ -39,7 +38,7 @@ final class GlassView extends FrameLayout {
     GlassView(GlassChrome chrome) {
         super(chrome.getContext());
         this.chrome = chrome;
-        this.blur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? new GlassBlur(chrome.dp(BLUR_DP)) : null;
+        this.lens = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? new GlassLens() : null;
         setWillNotDraw(false);
         setClipChildren(false);
         setClipToPadding(false);
@@ -128,11 +127,15 @@ final class GlassView extends FrameLayout {
             paint.setColor(fill);
             canvas.drawPath(shape, paint);
         } else {
-            boolean canBlur = blur != null && canvas.isHardwareAccelerated();
-            if (canBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            boolean canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated();
+            if (canBlur) {
                 int save = canvas.save();
                 canvas.clipPath(shape);
-                blur.draw(canvas, this, chrome.backdrop(), radius, isMenu ? 0f : chrome.dp(RIM_DP));
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !isMenu) {
+                    lens.draw(canvas, this, chrome.backdrop(), radius, chrome.dp(RIM_DP));
+                } else {
+                    chrome.backdrop().draw(canvas, this);
+                }
                 canvas.restoreToCount(save);
             }
             int tint = !canBlur ? theme.glassFallback() : isMenu ? theme.menuGlass() : theme.glass();

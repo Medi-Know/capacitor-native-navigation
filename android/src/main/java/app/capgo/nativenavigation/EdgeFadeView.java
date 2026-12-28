@@ -15,20 +15,17 @@ import android.view.View;
  */
 final class EdgeFadeView extends View {
 
-    private static final float BLUR_DP = 6f;
     /** Share of the view, from the top, in which the effect is at full strength. */
     private static final float SOLID_SHARE = 0.55f;
     private static final float TINT_ALPHA = 0.72f;
     private static final float TINT_ALPHA_WITHOUT_BLUR = 0.94f;
 
     private final GlassChrome chrome;
-    private final GlassBlur blur;
     private final Paint paint = new Paint();
 
     EdgeFadeView(GlassChrome chrome) {
         super(chrome.getContext());
         this.chrome = chrome;
-        this.blur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? new GlassBlur(chrome.dp(BLUR_DP)) : null;
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
@@ -47,11 +44,11 @@ final class EdgeFadeView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         int height = getHeight();
-        boolean canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blur != null && canvas.isHardwareAccelerated();
+        boolean canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated();
         if (canBlur) {
             int layer = canvas.saveLayer(0, 0, getWidth(), height, null);
             canvas.clipRect(0, 0, getWidth(), height);
-            blur.draw(canvas, this, chrome.backdrop(), 0f, 0f);
+            chrome.backdrop().draw(canvas, this);
             paint.setShader(ramp(Color.BLACK));
             paint.setBlendMode(BlendMode.DST_IN);
             canvas.drawRect(0, 0, getWidth(), height, paint);

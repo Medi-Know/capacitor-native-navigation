@@ -2,7 +2,10 @@ package app.capgo.nativenavigation;
 
 import android.graphics.Color;
 
-/** Colours of the glass chrome, chosen to sit close to the iOS 26 system palette. */
+/**
+ * Colours of the glass chrome, chosen to sit close to the iOS 26 system palette. The tints equal
+ * those of the glass in the app's own sheets.
+ */
 record ChromeTheme(
     boolean dark,
     int label,
@@ -26,8 +29,8 @@ record ChromeTheme(
         Color.rgb(0, 122, 255),
         Color.rgb(255, 56, 60),
         Color.WHITE,
-        Color.argb(150, 255, 255, 255),
-        Color.argb(242, 252, 252, 253),
+        Color.argb(161, 255, 255, 255),
+        Color.argb(224, 255, 255, 255),
         Color.argb(205, 250, 250, 252),
         Color.argb(20, 0, 0, 0),
         Color.argb(230, 255, 255, 255),
@@ -43,8 +46,8 @@ record ChromeTheme(
         Color.rgb(10, 145, 255),
         Color.rgb(255, 66, 69),
         Color.BLACK,
-        Color.argb(150, 28, 28, 32),
-        Color.argb(242, 36, 36, 40),
+        Color.argb(156, 36, 36, 38),
+        Color.argb(217, 36, 36, 38),
         Color.argb(210, 36, 36, 40),
         Color.argb(38, 255, 255, 255),
         Color.argb(92, 255, 255, 255),

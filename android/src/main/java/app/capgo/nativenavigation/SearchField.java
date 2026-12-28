@@ -121,7 +121,8 @@ final class SearchField extends FrameLayout {
     void setOpenness(float value) {
         openness = value;
         input.setAlpha(value);
-        input.setVisibility(value > 0f ? VISIBLE : INVISIBLE);
+        // Hiding a focused view takes its focus, and the morph starts at 0 with the focus just set.
+        input.setVisibility(value > 0f || input.hasFocus() ? VISIBLE : INVISIBLE);
         updateClear();
         placeMagnifier();
     }
@@ -133,6 +134,21 @@ final class SearchField extends FrameLayout {
     private void placeMagnifier() {
         float closed = (getWidth() - chrome.px(ICON_DP)) / 2f;
         magnifier.setTranslationX(closed + (chrome.dp(PADDING_DP) - closed) * openness);
+    }
+
+    /**
+     * Closed, the margins leave the input no width, and Android gives no focus to a view without a
+     * size. One pixel is enough for the tap that opens the field to focus it right away.
+     */
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        if (input.getMeasuredWidth() == 0) {
+            input.measure(
+                MeasureSpec.makeMeasureSpec(1, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY)
+            );
+        }
     }
 
     @Override
