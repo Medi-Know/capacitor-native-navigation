@@ -34,6 +34,10 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
+    testOptions {
+        // android.graphics.Color, which ChromeTheme builds its palettes with, is a stub in local tests.
+        unitTests.returnDefaultValues = true
+    }
     lint {
         abortOnError = false
     }
@@ -56,6 +60,8 @@ dependencies {
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "com.google.android.material:material:$materialVersion"
     testImplementation "junit:junit:$junitVersion"
+    // The org.json in android.jar is a stub without behaviour.
+    testImplementation "org.json:json:20240303"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
 }
