@@ -6,7 +6,7 @@ import android.graphics.Color;
  * Colours of the glass chrome, measured on the iOS app.
  *
  * `glassFallback` replaces the material where the device cannot blur, `scrim` is laid over the
- * blurred page behind the navbar of a detail page.
+ * blurred page behind the navbar of a detail page, `veil` over the top of a page with only a way back.
  */
 record ChromeTheme(
     boolean dark,
@@ -19,6 +19,7 @@ record ChromeTheme(
     GlassMaterial menuGlass,
     int glassFallback,
     int scrim,
+    int veil,
     int pill,
     int edgeLight,
     int hairline,
@@ -36,6 +37,7 @@ record ChromeTheme(
         GlassMaterial.MENU_LIGHT,
         Color.argb(242, 255, 255, 255),
         Color.argb(148, 236, 252, 255),
+        Color.argb(138, 235, 235, 235),
         Color.argb(20, 0, 5, 15),
         Color.argb(140, 255, 255, 255),
         Color.argb(72, 0, 20, 50),
@@ -54,6 +56,7 @@ record ChromeTheme(
         GlassMaterial.DARK,
         Color.argb(242, 36, 36, 38),
         Color.argb(140, 32, 41, 71),
+        Color.argb(138, 49, 49, 49),
         Color.argb(140, 5, 14, 50),
         Color.argb(14, 255, 255, 255),
         Color.argb(140, 0, 0, 0),

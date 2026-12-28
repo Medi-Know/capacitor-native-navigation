@@ -160,9 +160,9 @@ final class GlassChrome extends FrameLayout {
         return navbarOptions != null || showsSearch();
     }
 
-    /** Pages with a title have an edge under their navbar; on the others the page runs through. */
-    private boolean hasBand() {
-        return navbarOptions != null && !showsSearch() && navbar.hasTitle();
+    private EdgeStyle edgeStyle() {
+        boolean hasNavbar = navbarOptions != null;
+        return EdgeStyle.of(tabbarOptions != null, showsSearch(), hasNavbar && navbar.hasTitle(), hasNavbar && navbar.hasLeading());
     }
 
     private void showTopBar() {
@@ -170,7 +170,7 @@ final class GlassChrome extends FrameLayout {
         searchBar.setOpen(isSearch);
         navbar.setVisibility(navbarOptions == null || isSearch ? GONE : VISIBLE);
         fade.setVisibility(hasTopBar() ? VISIBLE : GONE);
-        fade.setBand(hasBand());
+        fade.setStyle(edgeStyle());
     }
 
     /** The user chose a tab. The field opens at once, before the page reports the new route. */
@@ -297,7 +297,7 @@ final class GlassChrome extends FrameLayout {
 
     private void placeBars() {
         LayoutParams band = (LayoutParams) fade.getLayoutParams();
-        band.height = systemInsets.top + (hasBand() ? px(GlassNavbar.HEIGHT_DP) : 0);
+        band.height = systemInsets.top + px(EdgeFadeView.heightBelowStatusBar(edgeStyle()));
         fade.setLayoutParams(band);
         for (View bar : List.of(navbar, searchBar)) {
             LayoutParams top = (LayoutParams) bar.getLayoutParams();
@@ -350,15 +350,6 @@ final class GlassChrome extends FrameLayout {
         }
         if (tabbarOptions != null) {
             tabbar.onPageScroll(webView.getScrollY());
-        }
-    }
-
-    @Override
-    public void onWindowFocusChanged(boolean hasWindowFocus) {
-        super.onWindowFocusChanged(hasWindowFocus);
-        if (hasWindowFocus) {
-            // A WebView before 140 may have dropped its safe area while the window was away.
-            webView.requestApplyInsets();
         }
     }
 

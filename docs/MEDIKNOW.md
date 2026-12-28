@@ -28,8 +28,8 @@ option the upstream bars stay, except that `setToolbar` exists only as glass.
 | `GlassTabbar`, `TabRow`, `TabCell`, `TabSpacing` | Capsule with all tabs and a draggable pill; folds into two circles on the way down the page |
 | `ScrollDirection` | Tells both when the reader moves down |
 | `GlassSearchBar`, `SearchField` | The search field in the navbar's place while the search tab is selected |
-| `GlassMenu`, `MenuCard` | Menus that grow out of their button; a submenu lies over its parent. `showMenuAt` opens one at a place in the page |
-| `GlassView`, `GlassBackdrop`, `GlassLens`, `GlassMaterial`, `EdgeFadeView`, `ChromeTheme` | The material |
+| `GlassMenu`, `MenuCard` | Menus that grow out of their button; a submenu lies over its parent. |
+| `GlassView`, `GlassBackdrop`, `GlassLens`, `GlassMaterial`, `EdgeFadeView`, `EdgeStyle`, `ChromeTheme` | The material |
 | `ChromeIcons`, `SvgIconRenderer`, `BadgedIconDrawable` | SVG and image icons |
 | `PageTransition`, `BackGesture`, `PageStills` | Push and back slide, previous page under the back gesture |
 
@@ -40,8 +40,9 @@ Things that are easy to break:
 - **The material is a formula, not a tint.** `GlassMaterial` holds saturation, gain and offset that
   were fitted to colours measured under the bars of the iOS app. Blur needs Android 12, the bent rim
   Android 13. Older versions get a nearly opaque fill instead.
-- **The edge under the navbar** is a band with a lower end on pages with a title, and only a blur
-  behind the status bar on the tabs' own pages.
+- **The edge under the navbar** is a band with a lower end on pages with a title, a grey veil on
+  pages with only a way back (login), and else a blur behind the status bar. That blur carries the
+  page's colour on the tabs' own pages only: over a dialog's dimmed page it would light up.
 - **Nothing may draw while nothing moves.** All animations are finite; check `dumpsys gfxinfo` for
   0 frames on a still page after a change.
 - **The back gesture moves stills only.** `PageStills` keeps the pictures the last two forward
@@ -53,8 +54,7 @@ Things that are easy to break:
   is also set in px as the WebView tag `R.id.cap_native_navigation_additional_insets`; the app adds
   it to `env(safe-area-inset-top)`. The plugin sets no inset listener on the WebView or its parent.
 - **Transitions keep the WebView visible** under a still of the old page and wait for
-  `postVisualStateCallback`. Afterwards the insets are dispatched again, because a WebView before
-  140 can lose its safe area. `end()` removes the still from every state, and a watchdog calls it.
+  `postVisualStateCallback`. `end()` removes the still from every state, and a watchdog calls it.
 - **SF Symbols cannot be drawn here.** An icon needs `svg` or `src`; the app adds one per symbol.
 
 Tests: `./gradlew :capgo-capacitor-native-navigation:testDebugUnitTest` from an app that includes

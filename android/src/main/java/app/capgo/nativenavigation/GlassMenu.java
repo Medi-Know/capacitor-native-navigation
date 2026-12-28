@@ -14,7 +14,6 @@ import com.getcapacitor.JSObject;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
 
 /**
  * The menu a navbar button opens, the counterpart of UIMenu: it grows out of its button, whose
@@ -28,9 +27,6 @@ final class GlassMenu extends FrameLayout {
     private static final int BOTTOM_GAP_DP = 12;
     /** How far a submenu lies below the top of the row that opened it. */
     private static final int SUBMENU_OFFSET_DP = -14;
-    private static final int BESIDE_GAP_DP = 12;
-    /** Height of the selection handles, which hang below the text. */
-    private static final int HANDLES_DP = 32;
     private static final long BUTTON_FADE_MS = 160;
 
     private final GlassChrome chrome;
@@ -46,10 +42,7 @@ final class GlassMenu extends FrameLayout {
             }
         }
     };
-    /** The bar the menu belongs to; null for one that opened at a place in the page. */
     private ViewGroup owner;
-    private Consumer<String> onPick;
-    private Runnable onClosed;
     private View anchorGlass;
     private String anchorId;
     private BarItem openParent;
@@ -76,25 +69,10 @@ final class GlassMenu extends FrameLayout {
         dismiss();
         owner = bar;
         anchorId = item.id();
-        onPick = (id) -> chrome.emit("navbarItemTap", new JSObject().put("id", id));
-        onClosed = () -> {};
         card.fill(null, item.children(), this::onEntryTap, () -> {});
         place(anchor);
         open(item.title());
         fadeAnchor(anchor);
-    }
-
-    /** Opens a menu beside `target`, a place in the page in window coordinates. */
-    void showAt(Rect target, String title, List<BarItem> entries, Consumer<String> pick, Runnable closed) {
-        dismiss();
-        owner = null;
-        anchorId = null;
-        onPick = pick;
-        onClosed = closed;
-        card.fill(null, entries, this::onEntryTap, () -> {});
-        card.addTitle(title);
-        placeBeside(target);
-        open(title);
     }
 
     private void open(String title) {
@@ -174,7 +152,7 @@ final class GlassMenu extends FrameLayout {
         backCallback.setEnabled(false);
         uncoverPage();
         showAnchor();
-        View anchor = owner == null ? null : owner.findViewWithTag(anchorId);
+        View anchor = owner.findViewWithTag(anchorId);
         if (anchor != null) {
             focus(anchor);
         }
@@ -182,7 +160,6 @@ final class GlassMenu extends FrameLayout {
             submenu.shrink(() -> {});
         }
         card.shrink(() -> setVisibility(GONE));
-        onClosed.run();
     }
 
     /** Follows a bar that was drawn anew: updates the entries, or closes if the button is gone. */
@@ -240,29 +217,6 @@ final class GlassMenu extends FrameLayout {
         card.setPivotY(button.height() / 2f);
     }
 
-    /** Above the place, as the edit menu of iOS, or below it where there is no room. */
-    private void placeBeside(Rect target) {
-        int[] own = new int[2];
-        chrome.getLocationInWindow(own);
-        target.offset(-own[0], -own[1]);
-        int width = MenuCard.width(chrome);
-        int gap = chrome.px(BESIDE_GAP_DP);
-        card.measure(
-            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(chrome.getHeight(), MeasureSpec.AT_MOST)
-        );
-        int height = card.getMeasuredHeight();
-        int highest = chrome.systemInsets().top + gap;
-        int lowest = chrome.getHeight() - chrome.systemInsets().bottom - gap - height;
-        int above = target.top - gap - height;
-        int wanted = above >= highest ? above : target.bottom + chrome.px(HANDLES_DP);
-        int top = Math.max(highest, Math.min(wanted, lowest));
-        int left = Math.max(gap, Math.min(target.centerX() - width / 2, chrome.getWidth() - gap - width));
-        position(card, left, top);
-        card.setPivotX(target.centerX() - left);
-        card.setPivotY(above >= highest ? height : 0f);
-    }
-
     private void position(MenuCard target, int left, int top) {
         LayoutParams params = new LayoutParams(MenuCard.width(chrome), LayoutParams.WRAP_CONTENT);
         params.leftMargin = left;
@@ -308,8 +262,7 @@ final class GlassMenu extends FrameLayout {
             openSubmenu(row, entry);
             return;
         }
-        // Before the menu closes, so its owner can tell a choice from a tap beside it.
-        onPick.accept(entry.id());
+        chrome.emit("navbarItemTap", new JSObject().put("id", entry.id()));
         if (!entry.keepsMenuOpen()) {
             dismiss();
         }

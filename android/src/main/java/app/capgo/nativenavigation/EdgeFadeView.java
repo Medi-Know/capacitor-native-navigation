@@ -9,21 +9,23 @@ import android.graphics.Shader;
 import android.os.Build;
 import android.view.View;
 
-/**
- * The page's upper edge under the navbar, in the two forms the iOS app has.
- *
- * On a tab the page only blurs softly behind the status bar and runs clear under the buttons. A
- * detail page has a title to read, so there a blurred band ends sharply below the navbar.
- */
+/** The page's upper edge under the navbar, in the forms of {@link EdgeStyle}. */
 final class EdgeFadeView extends View {
 
     private static final float SOFT_TINT_ALPHA = 0.35f;
     private static final float SOFT_TINT_ALPHA_WITHOUT_BLUR = 0.94f;
+    /** The soft edge keeps this share of its strength down to this part of its height. */
+    private static final float SOFT_SHARE = 0.9f;
+    private static final float SOFT_STOP = 0.45f;
     private static final float BAND_ALPHA_WITHOUT_BLUR = 0.97f;
+
+    /** How far the veil reaches below the status bar, and up to where it is even. */
+    private static final int VEIL_DP = 93;
+    private static final int VEIL_EVEN_DP = 46;
 
     private final GlassChrome chrome;
     private final Paint paint = new Paint();
-    private boolean isBand = false;
+    private EdgeStyle style = EdgeStyle.SOFT;
 
     EdgeFadeView(GlassChrome chrome) {
         super(chrome.getContext());
@@ -31,10 +33,17 @@ final class EdgeFadeView extends View {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
-    /** Whether to draw the band of a detail page instead of the soft edge. */
-    void setBand(boolean band) {
-        isBand = band;
+    void setStyle(EdgeStyle edgeStyle) {
+        style = edgeStyle;
         invalidate();
+    }
+
+    static int heightBelowStatusBar(EdgeStyle style) {
+        return switch (style) {
+            case BAND -> GlassNavbar.HEIGHT_DP;
+            case VEIL -> VEIL_DP;
+            case SOFT, CLEAR -> 0;
+        };
     }
 
     @Override
@@ -52,10 +61,19 @@ final class EdgeFadeView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         boolean canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated();
-        if (isBand) {
-            drawBand(canvas, canBlur);
-        } else {
-            drawSoftEdge(canvas, canBlur);
+        switch (style) {
+            case BAND -> drawBand(canvas, canBlur);
+            case VEIL -> {
+                float even = 1f - chrome.dp(VEIL_DP - VEIL_EVEN_DP) / getHeight();
+                drawBlur(canvas, canBlur, 1f, even);
+                drawTint(canvas, chrome.theme().veil(), 1f, even);
+            }
+            case CLEAR -> drawBlur(canvas, canBlur, SOFT_SHARE, SOFT_STOP);
+            case SOFT -> {
+                drawBlur(canvas, canBlur, SOFT_SHARE, SOFT_STOP);
+                float alpha = canBlur ? SOFT_TINT_ALPHA : SOFT_TINT_ALPHA_WITHOUT_BLUR;
+                drawTint(canvas, ChromeTheme.fade(chrome.backdrop().pageColor(), alpha), SOFT_SHARE, SOFT_STOP);
+            }
         }
     }
 
@@ -74,32 +92,28 @@ final class EdgeFadeView extends View {
         canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
     }
 
-    private void drawSoftEdge(Canvas canvas, boolean canBlur) {
-        int height = getHeight();
-        if (canBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            int layer = canvas.saveLayer(0, 0, getWidth(), height, null);
-            canvas.clipRect(0, 0, getWidth(), height);
-            chrome.backdrop().draw(canvas, this);
-            paint.setShader(ramp(Color.BLACK));
-            paint.setBlendMode(BlendMode.DST_IN);
-            canvas.drawRect(0, 0, getWidth(), height, paint);
-            paint.setBlendMode(null);
-            canvas.restoreToCount(layer);
+    /** Blurs the page, with `share` of the strength left at `stop` and none at the lower end. */
+    private void drawBlur(Canvas canvas, boolean canBlur, float share, float stop) {
+        if (!canBlur || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return;
         }
-        int color = chrome.backdrop().pageColor();
-        paint.setShader(ramp(ChromeTheme.fade(color, canBlur ? SOFT_TINT_ALPHA : SOFT_TINT_ALPHA_WITHOUT_BLUR)));
-        canvas.drawRect(0, 0, getWidth(), height, paint);
+        int layer = canvas.saveLayer(0, 0, getWidth(), getHeight(), null);
+        canvas.clipRect(0, 0, getWidth(), getHeight());
+        chrome.backdrop().draw(canvas, this);
+        paint.setShader(ramp(Color.BLACK, share, stop));
+        paint.setBlendMode(BlendMode.DST_IN);
+        canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
+        paint.setBlendMode(null);
+        canvas.restoreToCount(layer);
     }
 
-    private LinearGradient ramp(int color) {
-        return new LinearGradient(
-            0,
-            0,
-            0,
-            getHeight(),
-            new int[] { color, ChromeTheme.fade(color, 0.9f), ChromeTheme.fade(color, 0f) },
-            new float[] { 0f, 0.45f, 1f },
-            Shader.TileMode.CLAMP
-        );
+    private void drawTint(Canvas canvas, int color, float share, float stop) {
+        paint.setShader(ramp(color, share, stop));
+        canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
+    }
+
+    private LinearGradient ramp(int color, float share, float stop) {
+        int[] colors = { color, ChromeTheme.fade(color, share), ChromeTheme.fade(color, 0f) };
+        return new LinearGradient(0, 0, 0, getHeight(), colors, new float[] { 0f, stop, 1f }, Shader.TileMode.CLAMP);
     }
 }

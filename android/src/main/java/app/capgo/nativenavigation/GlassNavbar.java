@@ -92,6 +92,11 @@ final class GlassNavbar extends ViewGroup {
         return title.getVisibility() == VISIBLE;
     }
 
+    /** Whether a button leads the bar, such as the way back. */
+    boolean hasLeading() {
+        return left.getChildCount() > 0;
+    }
+
     private boolean hasSubtitle() {
         return subtitle.getVisibility() == VISIBLE;
     }

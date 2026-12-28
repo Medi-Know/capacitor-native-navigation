@@ -183,8 +183,6 @@ final class PageTransition {
             still.animate().cancel();
             webView.animate().cancel();
             webView.setTranslationX(0);
-            // Insets that arrive while the page is aside count as none in a WebView before 140.
-            webView.requestApplyInsets();
             if (still.getParent() instanceof ViewGroup parent) {
                 parent.removeView(still);
             }
