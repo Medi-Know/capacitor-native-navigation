@@ -509,6 +509,30 @@ public class NativeNavigationPlugin extends Plugin {
     }
 
     /**
+     * Opens a menu in the look of the navbar's menus at a place in the page. For the app's own
+     * plugins; to be called on the main thread.
+     *
+     * @param target The place in window coordinates.
+     * @param entries The entries, in the form of a navbar item's `menu`.
+     * @param onPick Receives the id of a chosen entry, before `onClosed`.
+     * @return False if the glass bars are not in use, so the caller needs a menu of its own.
+     */
+    public boolean showMenuAt(Rect target, String title, JSONArray entries, Consumer<String> onPick, Runnable onClosed) {
+        if (glassChrome == null) {
+            return false;
+        }
+        glassChrome.menu().showAt(new Rect(target), title, BarItem.listFrom(entries), onPick, onClosed);
+        return true;
+    }
+
+    /** Closes the menu {@link #showMenuAt} has opened. */
+    public void closeMenu() {
+        if (glassChrome != null) {
+            glassChrome.menu().dismiss();
+        }
+    }
+
+    /**
      * Shows the previous page under a back gesture. For the app, which owns the back callback; all
      * four calls belong on the main thread.
      *

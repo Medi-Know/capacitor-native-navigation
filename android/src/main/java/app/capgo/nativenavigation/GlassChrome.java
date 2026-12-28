@@ -122,6 +122,10 @@ final class GlassChrome extends FrameLayout {
         emitter.accept(event, data);
     }
 
+    boolean isKeyboardOpen() {
+        return isKeyboardOpen;
+    }
+
     void focusPage() {
         webView.requestFocus();
     }
@@ -341,6 +345,15 @@ final class GlassChrome extends FrameLayout {
         }
         if (tabbarOptions != null) {
             tabbar.onPageScroll(webView.getScrollY());
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (hasWindowFocus) {
+            // A WebView before 140 may have dropped its safe area while the window was away.
+            webView.requestApplyInsets();
         }
     }
 

@@ -41,6 +41,8 @@ final class MenuCard extends FrameLayout {
     private static final int ICON_BOX_DP = 24;
     private static final float ICON_LIMIT_DP = 17.5f;
     private static final int TEXT_SP = 17;
+    private static final int TITLE_SP = 13;
+    private static final int TITLE_ROW_DP = 36;
     private static final float DISABLED_ALPHA = 0.35f;
     private static final float CLOSED_SCALE = 0.2f;
     private static final float BEHIND_SCALE = 0.96f;
@@ -92,6 +94,18 @@ final class MenuCard extends FrameLayout {
             row.setOnClickListener((view) -> onTap.accept(view, entry));
             rows.addView(row);
         }
+    }
+
+    /** Puts a small grey title above the entries. */
+    void addTitle(String text) {
+        TextView title = new TextView(getContext());
+        title.setText(text);
+        title.setTextColor(chrome.theme().secondaryLabel());
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, TITLE_SP);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setPadding(chrome.px(TICK_CENTER_DP), 0, chrome.px(END_DP), 0);
+        title.setMinHeight(chrome.px(TITLE_ROW_DP));
+        rows.addView(title, 0);
     }
 
     View firstRow() {

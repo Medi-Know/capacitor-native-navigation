@@ -21,6 +21,7 @@ import java.util.function.Consumer;
 /** The text field of the search bar: a magnifier, the input and a button that empties it. */
 final class SearchField extends FrameLayout {
 
+    private static final long KEYBOARD_SLIDE_MS = 300;
     private static final int ICON_DP = 20;
     private static final int PADDING_DP = 12;
     private static final int TEXT_DP = 17;
@@ -31,6 +32,8 @@ final class SearchField extends FrameLayout {
     private final ImageView magnifier;
     private final EditText input;
     private final ImageView clear;
+
+    private final Runnable leaveInput = this::giveFocusBack;
 
     SearchField(GlassChrome chrome, Consumer<String> onQuery, Consumer<String> onSubmit) {
         super(chrome.getContext());
@@ -116,6 +119,7 @@ final class SearchField extends FrameLayout {
     }
 
     void beginEditing() {
+        input.removeCallbacks(leaveInput);
         input.requestFocus();
         // The input connection exists only once the focus change has been handled.
         input.post(() -> keyboard().showSoftInput(input, 0));
@@ -126,8 +130,15 @@ final class SearchField extends FrameLayout {
             return;
         }
         keyboard().hideSoftInputFromWindow(input.getWindowToken(), 0);
-        input.clearFocus();
-        chrome.focusPage();
+        // Moved at once, the focus would turn the sliding keyboard into that of the page.
+        input.postDelayed(leaveInput, KEYBOARD_SLIDE_MS);
+    }
+
+    private void giveFocusBack() {
+        if (input.hasFocus() && !chrome.isKeyboardOpen()) {
+            input.clearFocus();
+            chrome.focusPage();
+        }
     }
 
     /** Empties the field and tells the page, unless it is empty already. */

@@ -107,11 +107,28 @@ final class GlassBackdrop implements ViewTreeObserver.OnPreDrawListener {
         }
         root.getLocationInWindow(rootLocation);
         target.getLocationInWindow(targetLocation);
+        float scale = scaleOf(target);
+        if (scale <= 0f) {
+            return;
+        }
         int save = canvas.save();
+        // A growing menu scales its glass, but not the page behind it.
+        canvas.scale(1f / scale, 1f / scale);
         canvas.translate(rootLocation[0] - targetLocation[0], rootLocation[1] - targetLocation[1]);
         canvas.scale(DOWNSCALE, DOWNSCALE);
         canvas.drawRenderNode(page);
         canvas.restoreToCount(save);
+    }
+
+    /** The scale of `target` on the screen, with that of the views around it. */
+    private float scaleOf(View target) {
+        float scale = 1f;
+        Object view = target;
+        while (view instanceof View current && current != chrome) {
+            scale *= current.getScaleX();
+            view = current.getParent();
+        }
+        return scale;
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
