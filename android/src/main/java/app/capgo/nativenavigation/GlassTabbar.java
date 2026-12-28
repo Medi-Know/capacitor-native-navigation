@@ -15,6 +15,7 @@ import android.widget.ImageView;
 import com.getcapacitor.JSObject;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -171,7 +172,7 @@ final class GlassTabbar extends ViewGroup {
         }
         lastTab = Math.min(lastTab, entries.size() - 1);
         if (isNew) {
-            row.setTabs(entries.stream().map(Entry::tab).toList(), colors);
+            row.setTabs(entries.stream().map(Entry::tab).collect(Collectors.toList()), colors);
             styleButtons();
         }
         row.select(isSearch ? -1 : lastTab, !isNew);

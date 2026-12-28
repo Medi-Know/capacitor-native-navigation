@@ -17,6 +17,8 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.appcompat.widget.AppCompatImageView;
+import androidx.appcompat.widget.AppCompatTextView;
 import java.util.List;
 import java.util.function.BiConsumer;
 
@@ -146,7 +148,7 @@ final class BarButtons {
     }
 
     /** Text that TalkBack announces as a button. */
-    private static final class ButtonText extends TextView {
+    private static final class ButtonText extends AppCompatTextView {
 
         ButtonText(GlassChrome chrome) {
             super(chrome.getContext());
@@ -164,7 +166,7 @@ final class BarButtons {
     }
 
     /** An image that TalkBack announces as a button. */
-    private static final class ButtonImage extends ImageView {
+    private static final class ButtonImage extends AppCompatImageView {
 
         ButtonImage(GlassChrome chrome) {
             super(chrome.getContext());

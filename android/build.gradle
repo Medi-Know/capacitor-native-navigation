@@ -39,7 +39,9 @@ android {
         unitTests.returnDefaultValues = true
     }
     lint {
-        abortOnError = false
+        // A call that older Android versions lack crashes there; it also stops a release build.
+        fatal 'NewApi'
+        checkReleaseBuilds = true
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_21
