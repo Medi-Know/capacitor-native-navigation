@@ -87,6 +87,11 @@ final class GlassNavbar extends ViewGroup {
         chrome.menu().refresh(this, all);
     }
 
+    /** Whether this is the bar of a page below a tab; a tab's own page shows buttons only. */
+    boolean hasTitle() {
+        return title.getVisibility() == VISIBLE;
+    }
+
     private boolean hasSubtitle() {
         return subtitle.getVisibility() == VISIBLE;
     }

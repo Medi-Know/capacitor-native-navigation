@@ -160,12 +160,17 @@ final class GlassChrome extends FrameLayout {
         return navbarOptions != null || showsSearch();
     }
 
+    /** Pages with a title have an edge under their navbar; on the others the page runs through. */
+    private boolean hasBand() {
+        return navbarOptions != null && !showsSearch() && navbar.hasTitle();
+    }
+
     private void showTopBar() {
         boolean isSearch = showsSearch();
         searchBar.setOpen(isSearch);
         navbar.setVisibility(navbarOptions == null || isSearch ? GONE : VISIBLE);
         fade.setVisibility(hasTopBar() ? VISIBLE : GONE);
-        fade.setBand(tabbarOptions == null);
+        fade.setBand(hasBand());
     }
 
     /** The user chose a tab. The field opens at once, before the page reports the new route. */
@@ -292,7 +297,7 @@ final class GlassChrome extends FrameLayout {
 
     private void placeBars() {
         LayoutParams band = (LayoutParams) fade.getLayoutParams();
-        band.height = systemInsets.top + (tabbarOptions == null ? px(GlassNavbar.HEIGHT_DP) : 0);
+        band.height = systemInsets.top + (hasBand() ? px(GlassNavbar.HEIGHT_DP) : 0);
         fade.setLayoutParams(band);
         for (View bar : List.of(navbar, searchBar)) {
             LayoutParams top = (LayoutParams) bar.getLayoutParams();

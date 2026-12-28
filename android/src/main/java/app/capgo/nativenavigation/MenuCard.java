@@ -28,7 +28,8 @@ import java.util.function.BiConsumer;
 @SuppressLint("ViewConstructor")
 final class MenuCard extends FrameLayout {
 
-    static final int WIDTH_DP = 250;
+    private static final int WIDTH_DP = 250;
+    private static final float MAX_WIDENING = 1.4f;
     private static final int ROW_DP = 42;
     private static final int CORNER_DP = 34;
     private static final int PADDING_DP = 10;
@@ -80,6 +81,12 @@ final class MenuCard extends FrameLayout {
         glass.setCornerRadius(chrome.dp(CORNER_DP));
         glass.addView(scroll);
         addView(glass);
+    }
+
+    /** The width of a card in px; it grows with the system's text size, so words stay whole. */
+    static int width(GlassChrome chrome) {
+        float textScale = chrome.getResources().getConfiguration().fontScale;
+        return chrome.px(WIDTH_DP * Math.max(1f, Math.min(textScale, MAX_WIDENING)));
     }
 
     /** Shows `entries`, under a header that leads back when `parent` is given. */

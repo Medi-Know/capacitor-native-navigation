@@ -17,32 +17,44 @@ applied directly.
 ## Android
 
 Upstream draws plain bars on Android. With `glass: { effect: 'liquidGlass' }` the fork draws its
-own, in the shape of the iOS 26 bars. The app sets this under `plugins.NativeNavigation` in its
+own, in the shape and measures of the bars on iOS 27 (1 pt there is 1 dp here). The app sets this under `plugins.NativeNavigation` in its
 Capacitor config, so the first bar already has its look; `configure()` works too. Without the
 option the upstream bars stay, except that `setToolbar` exists only as glass.
 
 | Class | Task |
 |---|---|
 | `GlassChrome` | Transparent layer over the WebView that holds all bars; system insets, keyboard, theme |
-| `GlassNavbar`, `GlassToolbar`, `BarButtons`, `BarItem` | Buttons in glass groups, title, hide on scroll |
-| `GlassTabbar`, `TabRow`, `SearchField` | Tab capsule with a draggable pill, search tab that opens into a field |
-| `GlassMenu` | Menus; a submenu opens in place |
-| `GlassView`, `GlassBackdrop`, `GlassLens`, `EdgeFadeView`, `ChromeTheme` | The material |
+| `GlassNavbar`, `GlassToolbar`, `BarButtons`, `BarItem` | Buttons in glass groups, title, toolbar that hides on scroll |
+| `GlassTabbar`, `TabRow`, `TabCell`, `TabSpacing` | Capsule with all tabs and a draggable pill; folds into two circles on the way down the page |
+| `ScrollDirection` | Tells both when the reader moves down |
+| `GlassSearchBar`, `SearchField` | The search field in the navbar's place while the search tab is selected |
+| `GlassMenu`, `MenuCard` | Menus that grow out of their button; a submenu lies over its parent. `showMenuAt` opens one at a place in the page |
+| `GlassView`, `GlassBackdrop`, `GlassLens`, `GlassMaterial`, `EdgeFadeView`, `ChromeTheme` | The material |
 | `ChromeIcons`, `SvgIconRenderer`, `BadgedIconDrawable` | SVG and image icons |
-| `PageTransition` | Push and back slide |
+| `PageTransition`, `BackGesture`, `PageStills` | Push and back slide, previous page under the back gesture |
 
 Things that are easy to break:
 
 - **`GlassBackdrop` always records the whole page.** Chromium keeps the tiles inside the clip it
   was last drawn with. A node as small as a bar left blank areas in the page while scrolling.
-- **The blur is 18 dp and the tints are those of the app's own sheets** (`Glass.kt`), so change
-  both together. Blur needs Android 12, the bent rim Android 13. Older versions get a denser tint.
+- **The material is a formula, not a tint.** `GlassMaterial` holds saturation, gain and offset that
+  were fitted to colours measured under the bars of the iOS app. Blur needs Android 12, the bent rim
+  Android 13. Older versions get a nearly opaque fill instead.
+- **The edge under the navbar** is a band with a lower end on pages with a title, and only a blur
+  behind the status bar on the tabs' own pages.
+- **Nothing may draw while nothing moves.** All animations are finite; check `dumpsys gfxinfo` for
+  0 frames on a still page after a change.
+- **The back gesture moves stills only.** `PageStills` keeps the pictures the last two forward
+  transitions took, keyed by history entry. The WebView stays covered until JavaScript has gone back
+  with a `back` transition; pages without a picture slide after the finger lets go. The app calls
+  `startBackGesture`, `moveBackGesture`, `cancelBackGesture` and `commitBackGesture`.
 - **Insets.** `--cap-native-navigation-top/bottom` are CSS px, include the system bars, and keep
   their value while the keyboard is open or the toolbar is scrolled away. The navbar's height alone
   is also set in px as the WebView tag `R.id.cap_native_navigation_additional_insets`; the app adds
   it to `env(safe-area-inset-top)`. The plugin sets no inset listener on the WebView or its parent.
 - **Transitions keep the WebView visible** under a still of the old page and wait for
-  `postVisualStateCallback`. `end()` removes the still from every state, and a watchdog calls it.
+  `postVisualStateCallback`. Afterwards the insets are dispatched again, because a WebView before
+  140 can lose its safe area. `end()` removes the still from every state, and a watchdog calls it.
 - **SF Symbols cannot be drawn here.** An icon needs `svg` or `src`; the app adds one per symbol.
 
 Tests: `./gradlew :capgo-capacitor-native-navigation:testDebugUnitTest` from an app that includes

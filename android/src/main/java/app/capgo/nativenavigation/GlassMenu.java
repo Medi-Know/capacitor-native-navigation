@@ -67,8 +67,8 @@ final class GlassMenu extends FrameLayout {
         card = new MenuCard(chrome);
         submenu = new MenuCard(chrome);
         submenu.setVisibility(GONE);
-        addView(card, new LayoutParams(chrome.px(MenuCard.WIDTH_DP), LayoutParams.WRAP_CONTENT));
-        addView(submenu, new LayoutParams(chrome.px(MenuCard.WIDTH_DP), LayoutParams.WRAP_CONTENT));
+        addView(card, new LayoutParams(MenuCard.width(chrome), LayoutParams.WRAP_CONTENT));
+        addView(submenu, new LayoutParams(MenuCard.width(chrome), LayoutParams.WRAP_CONTENT));
     }
 
     /** Opens the menu of `item` over `anchor`, a button inside `bar`. */
@@ -229,7 +229,7 @@ final class GlassMenu extends FrameLayout {
 
     private void place(View anchor) {
         Rect button = frameOf(anchor);
-        int width = chrome.px(MenuCard.WIDTH_DP);
+        int width = MenuCard.width(chrome);
         int edge = chrome.px(EDGE_DP);
         int right = chrome.getWidth() - chrome.systemInsets().right;
         boolean isTrailing = button.centerX() > chrome.getWidth() / 2;
@@ -245,7 +245,7 @@ final class GlassMenu extends FrameLayout {
         int[] own = new int[2];
         chrome.getLocationInWindow(own);
         target.offset(-own[0], -own[1]);
-        int width = chrome.px(MenuCard.WIDTH_DP);
+        int width = MenuCard.width(chrome);
         int gap = chrome.px(BESIDE_GAP_DP);
         card.measure(
             MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
@@ -264,7 +264,7 @@ final class GlassMenu extends FrameLayout {
     }
 
     private void position(MenuCard target, int left, int top) {
-        LayoutParams params = new LayoutParams(chrome.px(MenuCard.WIDTH_DP), LayoutParams.WRAP_CONTENT);
+        LayoutParams params = new LayoutParams(MenuCard.width(chrome), LayoutParams.WRAP_CONTENT);
         params.leftMargin = left;
         params.topMargin = top;
         params.bottomMargin = chrome.systemInsets().bottom + chrome.px(BOTTOM_GAP_DP);
@@ -286,7 +286,7 @@ final class GlassMenu extends FrameLayout {
         submenu.fill(parent, parent.children(), this::onEntryTap, this::closeSubmenu);
         Rect source = frameOf(row);
         position(submenu, card.getLeft(), source.top + chrome.px(SUBMENU_OFFSET_DP));
-        submenu.setPivotX(chrome.px(MenuCard.WIDTH_DP) / 2f);
+        submenu.setPivotX(MenuCard.width(chrome) / 2f);
         submenu.setPivotY(source.height() / 2f);
         submenu.grow();
         card.setBehind(true);
