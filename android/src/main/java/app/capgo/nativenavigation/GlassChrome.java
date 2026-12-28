@@ -11,7 +11,6 @@ import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsAnimationCompat;
 import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.JSObject;
 import java.util.List;
@@ -26,12 +25,12 @@ import java.util.function.BiConsumer;
 @SuppressLint("ViewConstructor")
 final class GlassChrome extends FrameLayout {
 
-    private static final int FADE_BELOW_NAVBAR_DP = 24;
+    /** The article toolbar floats higher than the tab bar, as on iOS. */
+    private static final int TOOLBAR_LIFT_DP = 12;
     private static final int MIN_BOTTOM_GAP_DP = 12;
     private static final int GAP_ABOVE_BUTTONS_DP = 8;
     /** Tallest gesture bar the floating bars may rest directly on; button bars get a gap. */
     private static final int GESTURE_BAR_MAX_DP = 32;
-    private static final int GAP_ABOVE_KEYBOARD_DP = 8;
     private static final long SHOW_MS = 280;
 
     private final Activity activity;
@@ -44,6 +43,7 @@ final class GlassChrome extends FrameLayout {
     private final GlassNavbar navbar;
     private final GlassToolbar toolbar;
     private final GlassTabbar tabbar;
+    private final GlassSearchBar searchBar;
     private final GlassMenu menu;
     private ChromeTheme theme;
     private Integer pageColor;
@@ -51,8 +51,7 @@ final class GlassChrome extends FrameLayout {
     private JSObject toolbarOptions;
     private JSObject tabbarOptions;
     private Insets systemInsets = Insets.NONE;
-    private int keyboardHeight = 0;
-    private boolean isKeyboardMoving = false;
+    private boolean isKeyboardOpen = false;
     private final ViewTreeObserver.OnScrollChangedListener scrollListener = this::onPageScroll;
 
     GlassChrome(Activity activity, ViewGroup root, View webView, BiConsumer<String, JSObject> emitter, Runnable onInsetsChanged) {
@@ -72,11 +71,13 @@ final class GlassChrome extends FrameLayout {
         navbar = new GlassNavbar(this);
         toolbar = new GlassToolbar(this);
         tabbar = new GlassTabbar(this);
+        searchBar = new GlassSearchBar(this, tabbar::leaveSearch);
         menu = new GlassMenu(this);
         addView(fade, new LayoutParams(LayoutParams.MATCH_PARENT, 0, Gravity.TOP));
         addView(navbar, new LayoutParams(LayoutParams.MATCH_PARENT, px(GlassNavbar.HEIGHT_DP), Gravity.TOP));
         addView(toolbar, new LayoutParams(LayoutParams.MATCH_PARENT, px(GlassToolbar.HEIGHT_DP), Gravity.BOTTOM));
         addView(tabbar, new LayoutParams(LayoutParams.MATCH_PARENT, px(GlassTabbar.HEIGHT_DP), Gravity.BOTTOM));
+        addView(searchBar, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP));
         addView(menu, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         for (View bar : List.of(fade, navbar, toolbar, tabbar)) {
             bar.setVisibility(GONE);
@@ -109,6 +110,10 @@ final class GlassChrome extends FrameLayout {
         return menu;
     }
 
+    GlassSearchBar searchBar() {
+        return searchBar;
+    }
+
     Insets systemInsets() {
         return systemInsets;
     }
@@ -138,10 +143,38 @@ final class GlassChrome extends FrameLayout {
         } else {
             navbar.render(navbarOptions);
         }
-        int visibility = navbarOptions == null ? GONE : VISIBLE;
-        navbar.setVisibility(visibility);
-        fade.setVisibility(visibility);
+        showTopBar();
         placeBars();
+    }
+
+    /** Whether the search field stands where the navbar would be. */
+    private boolean showsSearch() {
+        return tabbarOptions != null && tabbar.isInSearch();
+    }
+
+    private boolean hasTopBar() {
+        return navbarOptions != null || showsSearch();
+    }
+
+    private void showTopBar() {
+        boolean isSearch = showsSearch();
+        searchBar.setOpen(isSearch);
+        navbar.setVisibility(navbarOptions == null || isSearch ? GONE : VISIBLE);
+        fade.setVisibility(hasTopBar() ? VISIBLE : GONE);
+        fade.setBand(tabbarOptions == null);
+    }
+
+    /** The user chose a tab. The field opens at once, before the page reports the new route. */
+    void onTabChosen() {
+        boolean isSearch = tabbar.isInSearch();
+        if (!isSearch) {
+            searchBar.clear();
+        }
+        showTopBar();
+        if (isSearch) {
+            searchBar.beginEditing();
+        }
+        onInsetsChanged.run();
     }
 
     void setToolbar(JSObject options) {
@@ -167,6 +200,7 @@ final class GlassChrome extends FrameLayout {
             tabbarOptions = tabbar.render(options) ? options : null;
         }
         slide(tabbar, tabbarOptions != null);
+        showTopBar();
         placeBars();
     }
 
@@ -184,7 +218,7 @@ final class GlassChrome extends FrameLayout {
                 bar.setTranslationY(dp(48));
                 bar.setVisibility(VISIBLE);
             }
-            bar.animate().alpha(1f).translationY(tabbarLift()).setDuration(SHOW_MS).withEndAction(null).start();
+            bar.animate().alpha(1f).translationY(0f).setDuration(SHOW_MS).withEndAction(null).start();
             return;
         }
         bar.animate().alpha(0f).translationY(dp(96)).setDuration(SHOW_MS).withEndAction(() -> bar.setVisibility(GONE)).start();
@@ -221,7 +255,7 @@ final class GlassChrome extends FrameLayout {
 
     /** Height of the navbar inside the page, in px and without the status bar. */
     Rect additionalInsets() {
-        return new Rect(0, navbarOptions == null ? 0 : px(GlassNavbar.HEIGHT_DP), 0, 0);
+        return new Rect(0, hasTopBar() ? px(GlassNavbar.HEIGHT_DP) : 0, 0, 0);
     }
 
     /**
@@ -235,8 +269,8 @@ final class GlassChrome extends FrameLayout {
         root.getLocationInWindow(own);
         int pageTop = page[1] - own[1] - Math.round(webView.getTranslationY());
         int pageBottom = pageTop + webView.getHeight();
-        int top = navbarOptions == null ? 0 : systemInsets.top + px(GlassNavbar.HEIGHT_DP) - pageTop;
-        int barHeight = tabbarOptions != null ? GlassTabbar.HEIGHT_DP : toolbarOptions != null ? GlassToolbar.HEIGHT_DP : 0;
+        int top = hasTopBar() ? systemInsets.top + px(GlassNavbar.HEIGHT_DP) - pageTop : 0;
+        int barHeight = tabbarOptions != null ? GlassTabbar.HEIGHT_DP : toolbarOptions != null ? GlassToolbar.HEIGHT_DP + TOOLBAR_LIFT_DP : 0;
         int bottom = barHeight == 0 ? 0 : pageBottom - (root.getHeight() - bottomMargin() - px(barHeight));
         float density = getResources().getDisplayMetrics().density;
         return new Rect(0, Math.round(Math.max(0, top) / density), 0, Math.round(Math.max(0, bottom) / density));
@@ -254,14 +288,17 @@ final class GlassChrome extends FrameLayout {
 
     private void placeBars() {
         LayoutParams band = (LayoutParams) fade.getLayoutParams();
-        band.height = systemInsets.top + px(GlassNavbar.HEIGHT_DP + FADE_BELOW_NAVBAR_DP);
+        band.height = systemInsets.top + (tabbarOptions == null ? px(GlassNavbar.HEIGHT_DP) : 0);
         fade.setLayoutParams(band);
-        LayoutParams top = (LayoutParams) navbar.getLayoutParams();
-        top.setMargins(systemInsets.left, systemInsets.top, systemInsets.right, 0);
-        navbar.setLayoutParams(top);
+        for (View bar : List.of(navbar, searchBar)) {
+            LayoutParams top = (LayoutParams) bar.getLayoutParams();
+            top.setMargins(systemInsets.left, systemInsets.top, systemInsets.right, 0);
+            bar.setLayoutParams(top);
+        }
         for (View bar : List.of(toolbar, tabbar)) {
             LayoutParams bottom = (LayoutParams) bar.getLayoutParams();
-            bottom.setMargins(systemInsets.left, 0, systemInsets.right, bottomMargin());
+            int lift = bar == toolbar ? px(TOOLBAR_LIFT_DP) : 0;
+            bottom.setMargins(systemInsets.left, 0, systemInsets.right, bottomMargin() + lift);
             bar.setLayoutParams(bottom);
         }
     }
@@ -269,38 +306,9 @@ final class GlassChrome extends FrameLayout {
     private void listenForInsets() {
         ViewCompat.setOnApplyWindowInsetsListener(this, (view, insets) -> {
             readSystemInsets(insets);
-            if (!isKeyboardMoving) {
-                setKeyboardHeight(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom);
-            }
+            setKeyboardOpen(insets.isVisible(WindowInsetsCompat.Type.ime()));
             return insets;
         });
-        ViewCompat.setWindowInsetsAnimationCallback(
-            this,
-            new WindowInsetsAnimationCompat.Callback(WindowInsetsAnimationCompat.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
-                @Override
-                public void onPrepare(WindowInsetsAnimationCompat animation) {
-                    isKeyboardMoving |= (animation.getTypeMask() & WindowInsetsCompat.Type.ime()) != 0;
-                }
-
-                @Override
-                public WindowInsetsCompat onProgress(WindowInsetsCompat insets, List<WindowInsetsAnimationCompat> running) {
-                    setKeyboardHeight(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom);
-                    return insets;
-                }
-
-                @Override
-                public void onEnd(WindowInsetsAnimationCompat animation) {
-                    if ((animation.getTypeMask() & WindowInsetsCompat.Type.ime()) == 0) {
-                        return;
-                    }
-                    isKeyboardMoving = false;
-                    WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(GlassChrome.this);
-                    if (insets != null) {
-                        setKeyboardHeight(insets.getInsets(WindowInsetsCompat.Type.ime()).bottom);
-                    }
-                }
-            }
-        );
         WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(activity.getWindow().getDecorView());
         if (insets != null) {
             readSystemInsets(insets);
@@ -319,29 +327,20 @@ final class GlassChrome extends FrameLayout {
         onInsetsChanged.run();
     }
 
-    private void setKeyboardHeight(int height) {
-        boolean wasOpen = keyboardHeight > 0;
-        keyboardHeight = height;
-        if (wasOpen && height == 0 && !isKeyboardMoving && tabbar.isEditing()) {
-            // Closed with the system back gesture: the field goes back to rest.
-            tabbar.endEditing();
+    /** Closed with the system's back gesture the keyboard leaves its focus behind. */
+    private void setKeyboardOpen(boolean open) {
+        if (isKeyboardOpen && !open) {
+            searchBar.endEditing();
         }
-        if (isTabbarShown()) {
-            tabbar.setTranslationY(tabbarLift());
-        }
-    }
-
-    /** Only the search field rides on the keyboard; the tabs stay behind it, as on iOS. */
-    private float tabbarLift() {
-        if (!tabbar.isEditing() && keyboardHeight == 0) {
-            return 0f;
-        }
-        return tabbar.isInSearch() ? -Math.max(0, keyboardHeight + px(GAP_ABOVE_KEYBOARD_DP) - bottomMargin()) : 0f;
+        isKeyboardOpen = open;
     }
 
     private void onPageScroll() {
         if (toolbarOptions != null) {
             toolbar.onPageScroll(webView.getScrollY());
+        }
+        if (tabbarOptions != null) {
+            tabbar.onPageScroll(webView.getScrollY());
         }
     }
 

@@ -3,8 +3,10 @@ package app.capgo.nativenavigation;
 import android.graphics.Color;
 
 /**
- * Colours of the glass chrome, chosen to sit close to the iOS 26 system palette. The tints equal
- * those of the glass in the app's own sheets.
+ * Colours of the glass chrome, measured on the iOS app.
+ *
+ * `glassFallback` replaces the material where the device cannot blur, `scrim` is laid over the
+ * blurred page behind the navbar of a detail page.
  */
 record ChromeTheme(
     boolean dark,
@@ -13,9 +15,10 @@ record ChromeTheme(
     int tint,
     int destructive,
     int background,
-    int glass,
+    GlassMaterial glass,
+    GlassMaterial menuGlass,
     int glassFallback,
-    int menuGlass,
+    int scrim,
     int pill,
     int edgeLight,
     int hairline,
@@ -24,35 +27,37 @@ record ChromeTheme(
 ) {
     private static final ChromeTheme LIGHT = new ChromeTheme(
         false,
-        Color.rgb(16, 16, 18),
-        Color.argb(153, 60, 60, 67),
-        Color.rgb(0, 122, 255),
+        Color.argb(245, 0, 0, 0),
+        Color.argb(115, 0, 10, 30),
+        Color.rgb(0, 130, 250),
         Color.rgb(255, 56, 60),
         Color.WHITE,
-        Color.argb(161, 255, 255, 255),
+        GlassMaterial.BAR_LIGHT,
+        GlassMaterial.MENU_LIGHT,
         Color.argb(242, 255, 255, 255),
-        Color.argb(205, 250, 250, 252),
-        Color.argb(20, 0, 0, 0),
-        Color.argb(230, 255, 255, 255),
-        Color.argb(26, 0, 0, 0),
-        Color.argb(46, 0, 0, 0),
+        Color.argb(148, 236, 252, 255),
+        Color.argb(20, 0, 5, 15),
+        Color.argb(140, 255, 255, 255),
+        Color.argb(72, 0, 20, 50),
+        Color.argb(9, 0, 0, 0),
         Color.argb(28, 60, 60, 67)
     );
 
     private static final ChromeTheme DARK = new ChromeTheme(
         true,
         Color.WHITE,
-        Color.argb(153, 235, 235, 245),
-        Color.rgb(10, 145, 255),
+        Color.argb(140, 235, 235, 245),
+        Color.rgb(38, 170, 255),
         Color.rgb(255, 66, 69),
         Color.BLACK,
-        Color.argb(156, 36, 36, 38),
+        GlassMaterial.DARK,
+        GlassMaterial.DARK,
         Color.argb(242, 36, 36, 38),
-        Color.argb(210, 36, 36, 40),
-        Color.argb(38, 255, 255, 255),
-        Color.argb(92, 255, 255, 255),
-        Color.argb(90, 0, 0, 0),
-        Color.argb(110, 0, 0, 0),
+        Color.argb(140, 32, 41, 71),
+        Color.argb(140, 5, 14, 50),
+        Color.argb(14, 255, 255, 255),
+        Color.argb(140, 0, 0, 0),
+        Color.argb(9, 0, 0, 0),
         Color.argb(40, 235, 235, 245)
     );
 

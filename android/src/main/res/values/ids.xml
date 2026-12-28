@@ -6,4 +6,6 @@
         to the WebView, so env(safe-area-inset-top) covers the navbar as it does on iOS.
     -->
     <item name="cap_native_navigation_additional_insets" type="id" />
+    <!-- On a bar button: the width of its icon in dp. -->
+    <item name="cap_native_navigation_icon_width" type="id" />
 </resources>

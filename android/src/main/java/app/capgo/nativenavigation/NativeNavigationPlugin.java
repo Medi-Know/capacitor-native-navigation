@@ -425,7 +425,7 @@ public class NativeNavigationPlugin extends Plugin {
             }
 
             if (zoomSourceRect == null) {
-                if (!pageTransition().begin()) {
+                if (!pageTransition().begin(activeTransitionDirection)) {
                     call.reject("WebView unavailable");
                     return;
                 }
@@ -506,6 +506,31 @@ public class NativeNavigationPlugin extends Plugin {
                 call.resolve(event);
             });
         });
+    }
+
+    /**
+     * Shows the previous page under a back gesture. For the app, which owns the back callback; all
+     * four calls belong on the main thread.
+     *
+     * @return False if there is no picture of the previous page; the gesture then shows nothing.
+     */
+    public boolean startBackGesture() {
+        return pageTransition().backGesture().start();
+    }
+
+    /** Moves the current page `share` (0 to 1) of the width to the right. */
+    public void moveBackGesture(float share) {
+        pageTransition().backGesture().move(share);
+    }
+
+    /** Slides the current page back into place. */
+    public void cancelBackGesture() {
+        pageTransition().backGesture().cancel();
+    }
+
+    /** Slides the current page out; JavaScript goes back with a transition meanwhile. */
+    public void commitBackGesture() {
+        pageTransition().backGesture().commit();
     }
 
     private PageTransition pageTransition() {

@@ -16,6 +16,7 @@ import org.json.JSONObject;
 final class ChromeIcons {
 
     static final String CHEVRON_LEFT = stroked("M15 4.5L7.5 12L15 19.5", 2.4f);
+    static final String CHEVRON_DOWN = stroked("M4.5 9L12 16.5L19.5 9", 2.4f);
     static final String CHEVRON_RIGHT = stroked("M9 4.5L16.5 12L9 19.5", 2.4f);
     static final String CHECKMARK = stroked("M4.5 12.8L9.6 18L19.5 6.5", 2.4f);
     static final String CHECKMARK_BOLD = stroked("M4.5 12.8L9.6 18L19.5 6.5", 4f);

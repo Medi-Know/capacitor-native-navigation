@@ -19,8 +19,15 @@ import android.widget.FrameLayout;
 final class GlassView extends FrameLayout {
 
     private static final float RIM_DP = 12f;
-    private static final float SHADOW_RADIUS_DP = 18f;
-    private static final float SHADOW_OFFSET_DP = 6f;
+    private static final float SHADOW_RADIUS_DP = 10f;
+    private static final float SHADOW_OFFSET_DP = 4f;
+    /** A menu floats higher than a bar. */
+    private static final float MENU_SHADOW_RADIUS_DP = 30f;
+    private static final float MENU_SHADOW_OFFSET_DP = 8f;
+    private static final float MENU_SHADOW_STRENGTH = 3f;
+    private static final float HAIRLINE_DP = 0.7f;
+    /** Share of the hairline's strength at the top and bottom of a light bar. */
+    private static final float FLAT_EDGE_STRENGTH = 0.45f;
     private static final float PRESSED_SCALE = 1.05f;
     private static final long PRESS_MS = 180;
 
@@ -38,7 +45,7 @@ final class GlassView extends FrameLayout {
     GlassView(GlassChrome chrome) {
         super(chrome.getContext());
         this.chrome = chrome;
-        this.lens = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ? new GlassLens() : null;
+        this.lens = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? new GlassLens() : null;
         setWillNotDraw(false);
         setClipChildren(false);
         setClipToPadding(false);
@@ -113,7 +120,9 @@ final class GlassView extends FrameLayout {
             return;
         }
         shadowPaint.setColor(Color.BLACK);
-        shadowPaint.setShadowLayer(chrome.dp(SHADOW_RADIUS_DP), 0, chrome.dp(SHADOW_OFFSET_DP), theme.shadow());
+        float blur = chrome.dp(isMenu ? MENU_SHADOW_RADIUS_DP : SHADOW_RADIUS_DP);
+        float offset = chrome.dp(isMenu ? MENU_SHADOW_OFFSET_DP : SHADOW_OFFSET_DP);
+        shadowPaint.setShadowLayer(blur, 0, offset, ChromeTheme.fade(theme.shadow(), isMenu ? MENU_SHADOW_STRENGTH : 1f));
         int save = canvas.save();
         canvas.clipOutPath(shape);
         canvas.drawPath(shape, shadowPaint);
@@ -127,20 +136,16 @@ final class GlassView extends FrameLayout {
             paint.setColor(fill);
             canvas.drawPath(shape, paint);
         } else {
-            boolean canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated();
-            if (canBlur) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated()) {
                 int save = canvas.save();
                 canvas.clipPath(shape);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !isMenu) {
-                    lens.draw(canvas, this, chrome.backdrop(), radius, chrome.dp(RIM_DP));
-                } else {
-                    chrome.backdrop().draw(canvas, this);
-                }
+                GlassMaterial material = isMenu ? theme.menuGlass() : theme.glass();
+                lens.draw(canvas, this, chrome.backdrop(), material, radius, chrome.dp(RIM_DP));
                 canvas.restoreToCount(save);
+            } else {
+                paint.setColor(theme.glassFallback());
+                canvas.drawPath(shape, paint);
             }
-            int tint = !canBlur ? theme.glassFallback() : isMenu ? theme.menuGlass() : theme.glass();
-            paint.setColor(tint);
-            canvas.drawPath(shape, paint);
         }
         if (glow > 0f) {
             paint.setColor(Color.argb(Math.round(glow * (theme.dark() ? 28 : 90)), 255, 255, 255));
@@ -148,35 +153,32 @@ final class GlassView extends FrameLayout {
         }
     }
 
-    /** A dark hairline that separates glass from a white page, and the light caught by the rim. */
+    /** A dark hairline, strongest where the edge is upright, and the light caught just inside it. */
     private void drawRim(Canvas canvas, ChromeTheme theme, float radius) {
-        float width = getWidth();
         float height = getHeight();
-        float line = chrome.dp(1f);
+        int upright = theme.hairline();
+        int flat = theme.dark() ? 0 : ChromeTheme.fade(upright, FLAT_EDGE_STRENGTH);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(line / 2f);
-        paint.setShader(null);
-        paint.setColor(theme.hairline());
-        canvas.drawRoundRect(0, 0, width, height, radius, radius, paint);
-
-        int bright = theme.edgeLight();
-        int dim = ChromeTheme.fade(bright, 0.25f);
-        paint.setStrokeWidth(line);
         paint.setColor(Color.BLACK);
         paint.setShader(
-            new LinearGradient(
-                0,
-                0,
-                Math.min(width, height * 2f),
-                height,
-                new int[] { bright, dim, dim, bright },
-                new float[] { 0f, 0.4f, 0.6f, 1f },
-                Shader.TileMode.CLAMP
-            )
+            new LinearGradient(0, 0, 0, height, new int[] { flat, upright, flat }, null, Shader.TileMode.CLAMP)
         );
-        float inset = line * 0.75f;
-        canvas.drawRoundRect(inset, inset, width - inset, height - inset, radius - inset, radius - inset, paint);
+        strokeInside(canvas, radius, 0, HAIRLINE_DP);
         paint.setShader(null);
+        if (fill == null) {
+            paint.setColor(theme.edgeLight());
+            strokeInside(canvas, radius, HAIRLINE_DP, 1f);
+            paint.setColor(ChromeTheme.fade(theme.edgeLight(), 0.35f));
+            strokeInside(canvas, radius, HAIRLINE_DP + 1f, 1.6f);
+        }
         paint.setStyle(Paint.Style.FILL);
+    }
+
+    /** Strokes the outline as a band of `widthDp` that begins `insetDp` inside the edge. */
+    private void strokeInside(Canvas canvas, float radius, float insetDp, float widthDp) {
+        float inset = chrome.dp(insetDp + widthDp / 2f);
+        paint.setStrokeWidth(chrome.dp(widthDp));
+        float corner = Math.max(0f, radius - inset);
+        canvas.drawRoundRect(inset, inset, getWidth() - inset, getHeight() - inset, corner, corner, paint);
     }
 }

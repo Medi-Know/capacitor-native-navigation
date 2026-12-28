@@ -2,59 +2,72 @@ package app.capgo.nativenavigation;
 
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
-import android.content.res.ColorStateList;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.text.TextUtils;
-import android.util.TypedValue;
-import android.view.Gravity;
+import android.graphics.Path;
+import android.graphics.Region;
+import android.os.Build;
 import android.view.MotionEvent;
-import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.PathInterpolator;
-import android.widget.FrameLayout;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import java.util.List;
 import java.util.function.IntConsumer;
 
 /**
- * The tabs inside the capsule with the pill behind the selected one. The pill can be dragged from
- * tab to tab, as on iOS 26, and settles on the tab under the finger.
+ * The tabs over the bar's glass and the pill behind the selected one.
+ *
+ * As on iOS the pill turns into a clear drop while it is touched or on its way: it swells beyond
+ * the bar, and whatever lies inside it is larger and in the tint. It can be dragged and settles on
+ * the tab under the finger. Folded, the row shows the selected tab and search in two circles.
  */
 @SuppressLint("ViewConstructor")
 final class TabRow extends ViewGroup {
 
     private static final float PILL_INSET_DP = 4f;
-    private static final float PRESSED_PILL_INSET_DP = -2f;
-    private static final int LABEL_DP = 11;
-    private static final int BADGE_DP = 17;
-    private static final float DISABLED_ALPHA = 0.35f;
-    private static final long SLIDE_MS = 320;
-    private static final long PRESS_MS = 160;
+    private static final float PILL_SWELL_X_DP = 7f;
+    private static final float PILL_SWELL_Y_DP = 6f;
+    private static final float PILL_MAGNIFY = 0.12f;
+    /** How far a pill reaches over the tabs beside its own. */
+    private static final float PILL_OVERLAP_DP = 10f;
+    private static final float LABEL_PADDING_DP = 23.3f;
+    private static final long SLIDE_MS = 260;
+    private static final long PRESS_MS = 130;
+    private static final long RELEASE_MS = 260;
 
-    /** A tab of the capsule. */
-    record Tab(String id, String title, ChromeIcons.Icon icon, ChromeIcons.Icon selectedIcon, String badge, boolean enabled) {}
-
-    private final GlassChrome chrome;
-    private final IntConsumer onSelect;
-    private final Paint pillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private List<Tab> tabs = List.of();
-    private TabColors colors;
-    private int selected = -1;
-    /** Position of the pill in tab widths, so it survives a change of the row's size. */
-    private float pillPosition = 0f;
-    private float press = 0f;
-    private ValueAnimator slide;
-    private ValueAnimator pressAnimation;
+    /** A tab of the bar. */
+    record Tab(
+        String id,
+        String title,
+        ChromeIcons.Icon icon,
+        ChromeIcons.Icon selectedIcon,
+        String badge,
+        boolean enabled,
+        boolean isSearch
+    ) {}
 
     /** What `setTabbar` may colour. */
     record TabColors(int tint, int inactive, int pill, int badge, int badgeText, boolean showsLabels, boolean showsIcons) {}
+
+    private final GlassChrome chrome;
+    private final IntConsumer onSelect;
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path pill = new Path();
+    private List<Tab> tabs = List.of();
+    private TabColors colors;
+    private int selected = 0;
+    /** Position of the pill in tabs, so it survives a change of the row's size. */
+    private float pillPosition = 0f;
+    private float slideTarget = 0f;
+    private float press = 0f;
+    private boolean isHeld = false;
+    private ValueAnimator slide;
+    private ValueAnimator pressAnimation;
+    private float barLeft = 0f;
+    private float barWidth = 0f;
+    private float fold = 0f;
+    private float circleInset = 0f;
+    private float[] centers = new float[0];
+    private float[] widths = new float[0];
 
     TabRow(GlassChrome chrome, IntConsumer onSelect) {
         super(chrome.getContext());
@@ -70,42 +83,86 @@ final class TabRow extends ViewGroup {
         colors = newColors;
         removeAllViews();
         for (int index = 0; index < tabs.size(); index++) {
-            addView(makeTab(index));
+            int position = index;
+            TabCell cell = new TabCell(chrome, tabs.get(index), colors);
+            // For TalkBack and keyboards; fingers are handled by the row as a whole.
+            cell.setOnClickListener((view) -> onSelect.accept(position));
+            addView(cell);
         }
+        selected = Math.max(0, Math.min(selected, tabs.size() - 1));
+        placeTabs();
+        markSelected();
         requestLayout();
         invalidate();
     }
 
-    int selected() {
-        return selected;
-    }
-
-    /** Moves the pill to `index`; -1 hides it, for the search tab outside the capsule. */
-    void select(int index, boolean animated) {
-        int previous = selected;
-        selected = index;
-        if (previous != index) {
-            restyle(previous);
-            restyle(index);
-        }
-        if (index < 0) {
-            invalidate();
+    /** The bar's place in this view while it is not folded. */
+    void setBar(float left, float width) {
+        if (barLeft == left && barWidth == width) {
             return;
         }
-        slidePillTo(index, animated && previous >= 0);
+        barLeft = left;
+        barWidth = width;
+        placeTabs();
+        requestLayout();
+    }
+
+    /**
+     * Folds the row towards its two circles.
+     *
+     * @param amount 0 for the full bar, 1 for the circles.
+     * @param circleCenter Distance of a circle's centre from the view's side.
+     */
+    void setFold(float amount, float circleCenter) {
+        fold = amount;
+        circleInset = circleCenter;
+        invalidate();
+    }
+
+    private void placeTabs() {
+        int count = getChildCount();
+        float[] labels = new float[count];
+        for (int index = 0; index < count; index++) {
+            labels[index] = ((TabCell) getChildAt(index)).labelWidth();
+        }
+        float inset = chrome.dp(PILL_INSET_DP + PILL_OVERLAP_DP);
+        widths = TabSpacing.widths(labels, Math.max(0f, barWidth - 2 * inset), chrome.dp(LABEL_PADDING_DP));
+        centers = new float[count];
+        float x = barLeft + inset;
+        for (int index = 0; index < count; index++) {
+            centers[index] = x + widths[index] / 2f;
+            x += widths[index];
+        }
+    }
+
+    /** Moves the pill to `index`. */
+    void select(int index, boolean animated) {
+        selected = Math.max(0, Math.min(index, tabs.size() - 1));
+        markSelected();
+        slidePillTo(selected, animated);
+    }
+
+    private void markSelected() {
+        for (int index = 0; index < getChildCount(); index++) {
+            getChildAt(index).setSelected(index == selected);
+        }
     }
 
     private void slidePillTo(float target, boolean animated) {
+        if (slide != null && slide.isRunning() && animated && slideTarget == target) {
+            return;
+        }
         if (slide != null) {
             slide.cancel();
         }
+        slideTarget = target;
         if (!animated || pillPosition == target) {
             pillPosition = target;
             invalidate();
             return;
         }
         slide = ValueAnimator.ofFloat(pillPosition, target).setDuration(SLIDE_MS);
-        slide.setInterpolator(new PathInterpolator(0.3f, 1.2f, 0.4f, 1f));
+        slide.setInterpolator(new PathInterpolator(0.3f, 0.6f, 0.2f, 1f));
         slide.addUpdateListener((animation) -> {
             pillPosition = (float) animation.getAnimatedValue();
             invalidate();
@@ -113,115 +170,109 @@ final class TabRow extends ViewGroup {
         slide.start();
     }
 
-    private void restyle(int index) {
-        if (index < 0 || index >= getChildCount()) {
-            return;
-        }
-        removeViewAt(index);
-        addView(makeTab(index), index);
-    }
-
-    private View makeTab(int index) {
-        Tab tab = tabs.get(index);
-        boolean isSelected = index == selected;
-        int color = isSelected ? colors.tint() : colors.inactive();
-        FrameLayout frame = new FrameLayout(getContext());
-        LinearLayout content = new LinearLayout(getContext());
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setGravity(Gravity.CENTER);
-        ChromeIcons.Icon icon = isSelected && tab.selectedIcon() != null ? tab.selectedIcon() : tab.icon();
-        if (colors.showsIcons() && icon != null) {
-            content.addView(makeIcon(icon, color));
-        }
-        if (colors.showsLabels()) {
-            content.addView(makeLabel(tab.title(), color));
-        }
-        frame.addView(content, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        if (tab.badge() != null && !tab.badge().isEmpty() && !"0".equals(tab.badge())) {
-            frame.addView(makeBadge(tab.badge()));
-        }
-        frame.setAlpha(tab.enabled() ? 1f : DISABLED_ALPHA);
-        frame.setEnabled(tab.enabled());
-        frame.setSelected(isSelected);
-        frame.setContentDescription(tab.badge() == null ? tab.title() : tab.title() + ", " + tab.badge());
-        // For TalkBack and keyboards; fingers are handled by the row as a whole.
-        frame.setOnClickListener((view) -> onSelect.accept(index));
-        return frame;
-    }
-
-    private View makeIcon(ChromeIcons.Icon icon, int color) {
-        ImageView image = new ImageView(getContext());
-        Drawable drawable = icon.drawable().getConstantState() == null
-            ? icon.drawable()
-            : icon.drawable().getConstantState().newDrawable(getResources()).mutate();
-        if (icon.template()) {
-            drawable.setTintList(ColorStateList.valueOf(color));
-        }
-        image.setImageDrawable(drawable);
-        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        int height = chrome.px(icon.heightDp());
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(chrome.px(icon.widthDp()), height);
-        params.topMargin = chrome.px(2);
-        params.bottomMargin = colors.showsLabels() ? chrome.px(5) : chrome.px(2);
-        image.setLayoutParams(params);
-        return image;
-    }
-
-    private View makeLabel(String title, int color) {
-        TextView label = new TextView(getContext());
-        label.setText(title);
-        label.setTextColor(color);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_PX, chrome.dp(LABEL_DP));
-        label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        label.setSingleLine(true);
-        label.setEllipsize(TextUtils.TruncateAt.END);
-        label.setIncludeFontPadding(false);
-        label.setGravity(Gravity.CENTER);
-        return label;
-    }
-
-    private View makeBadge(String text) {
-        TextView badge = new TextView(getContext());
-        badge.setText(text);
-        badge.setTextColor(colors.badgeText());
-        badge.setTextSize(TypedValue.COMPLEX_UNIT_PX, chrome.dp(11));
-        badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        badge.setGravity(Gravity.CENTER);
-        badge.setIncludeFontPadding(false);
-        badge.setMinWidth(chrome.px(BADGE_DP));
-        badge.setPadding(chrome.px(5), 0, chrome.px(5), 0);
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(colors.badge());
-        background.setCornerRadius(chrome.dp(BADGE_DP) / 2f);
-        badge.setBackground(background);
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-            LayoutParams.WRAP_CONTENT,
-            chrome.px(BADGE_DP),
-            Gravity.TOP | Gravity.CENTER_HORIZONTAL
-        );
-        params.topMargin = chrome.px(5);
-        badge.setLayoutParams(params);
-        badge.setTranslationX(chrome.dp(13));
-        return badge;
-    }
+    // --- Drawing ---
 
     @Override
-    protected void onDraw(Canvas canvas) {
-        if (selected < 0 || tabs.isEmpty()) {
+    protected void dispatchDraw(Canvas canvas) {
+        if (tabs.isEmpty() || centers.length != tabs.size()) {
             return;
         }
-        float tabWidth = getWidth() / (float) tabs.size();
-        float inset = chrome.dp(PILL_INSET_DP + (PRESSED_PILL_INSET_DP - PILL_INSET_DP) * press);
-        float left = pillPosition * tabWidth + inset;
-        float right = (pillPosition + 1) * tabWidth - inset;
-        float radius = getHeight() / 2f - inset;
-        pillPaint.setColor(colors.pill());
-        canvas.drawRoundRect(left, inset, right, getHeight() - inset, radius, radius, pillPaint);
-        if (press > 0f) {
-            pillPaint.setColor(Color.argb(Math.round(press * (chrome.theme().dark() ? 24 : 110)), 255, 255, 255));
-            canvas.drawRoundRect(left, inset, right, getHeight() - inset, radius, radius, pillPaint);
+        if (fold > 0f) {
+            drawFolded(canvas);
+            return;
+        }
+        shapePill();
+        drawPill(canvas);
+        int outside = canvas.save();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            canvas.clipOutPath(pill);
+        } else {
+            canvas.clipPath(pill, Region.Op.DIFFERENCE);
+        }
+        drawTabs(canvas, false);
+        canvas.restoreToCount(outside);
+
+        int inside = canvas.save();
+        canvas.clipPath(pill);
+        float scale = 1f + PILL_MAGNIFY * press;
+        canvas.scale(scale, scale, along(centers), getHeight() / 2f);
+        drawTabs(canvas, true);
+        canvas.restoreToCount(inside);
+    }
+
+    private void drawTabs(Canvas canvas, boolean isActive) {
+        for (int index = 0; index < tabs.size(); index++) {
+            ((TabCell) getChildAt(index)).paint(canvas, centers[index], 0f, 1f, isActive);
         }
     }
+
+    /** On the way to the circles only the selected tab and search stay; the pill fades. */
+    private void drawFolded(Canvas canvas) {
+        float rest = Math.max(0f, 1f - 2.5f * fold);
+        if (rest > 0f) {
+            shapePill();
+            paint.setColor(ChromeTheme.fade(colors.pill(), rest));
+            canvas.drawPath(pill, paint);
+        }
+        for (int index = 0; index < tabs.size(); index++) {
+            TabCell cell = (TabCell) getChildAt(index);
+            if (index == selected) {
+                cell.paint(canvas, towards(centers[index], circleInset), fold, 1f, true);
+            } else if (cell.tab().isSearch()) {
+                cell.paint(canvas, towards(centers[index], getWidth() - circleInset), fold, 1f, false);
+            } else if (rest > 0f) {
+                cell.paint(canvas, towards(centers[index], circleInset), fold, rest, false);
+            }
+        }
+    }
+
+    private float towards(float x, float target) {
+        return x + (target - x) * fold;
+    }
+
+    /** A per-tab value at the place the pill has between two tabs. */
+    private float along(float[] values) {
+        int from = Math.max(0, Math.min((int) pillPosition, values.length - 1));
+        int to = Math.min(from + 1, values.length - 1);
+        return values[from] + (values[to] - values[from]) * (pillPosition - from);
+    }
+
+    private void shapePill() {
+        float half = along(widths) / 2f + chrome.dp(PILL_OVERLAP_DP + PILL_SWELL_X_DP * press);
+        float inset = chrome.dp(PILL_INSET_DP - (PILL_INSET_DP + PILL_SWELL_Y_DP) * press);
+        float center = along(centers);
+        float radius = getHeight() / 2f - inset;
+        pill.rewind();
+        pill.addRoundRect(center - half, inset, center + half, getHeight() - inset, radius, radius, Path.Direction.CW);
+    }
+
+    private void drawPill(Canvas canvas) {
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(ChromeTheme.fade(colors.pill(), 1f - press));
+        canvas.drawPath(pill, paint);
+        if (press <= 0f) {
+            return;
+        }
+        boolean isDark = chrome.theme().dark();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            paint.setColor(0xFF000000);
+            paint.setShadowLayer(chrome.dp(8), 0, chrome.dp(3), ChromeTheme.fade(0x40000000, press));
+            int save = canvas.save();
+            canvas.clipOutPath(pill);
+            canvas.drawPath(pill, paint);
+            canvas.restoreToCount(save);
+            paint.clearShadowLayer();
+        }
+        paint.setColor(ChromeTheme.fade(isDark ? 0x26FFFFFF : 0x8CFFFFFF, press));
+        canvas.drawPath(pill, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(chrome.dp(1.2f));
+        paint.setColor(ChromeTheme.fade(isDark ? 0x66FFFFFF : 0xE6FFFFFF, press));
+        canvas.drawPath(pill, paint);
+        paint.setStyle(Paint.Style.FILL);
+    }
+
+    // --- Touch ---
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent event) {
@@ -231,28 +282,28 @@ final class TabRow extends ViewGroup {
     @Override
     @SuppressLint("ClickableViewAccessibility")
     public boolean onTouchEvent(MotionEvent event) {
-        if (tabs.isEmpty()) {
-            return false;
-        }
+        float x = event.getX();
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN -> {
-                setPressed(true);
-                if (selected >= 0) {
-                    slidePillTo(clampedPosition(event.getX()), true);
+                // Folded, the circles take their own touches.
+                if (tabs.isEmpty() || fold > 0f || x < barLeft || x > barLeft + barWidth) {
+                    return false;
                 }
+                hold(true);
+                slidePillTo(indexAt(x), true);
             }
             case MotionEvent.ACTION_MOVE -> {
-                if (selected >= 0 && event.getEventTime() - event.getDownTime() > SLIDE_MS / 2) {
-                    slidePillTo(clampedPosition(event.getX()), false);
+                if (isHeld && event.getEventTime() - event.getDownTime() > SLIDE_MS) {
+                    slidePillTo(positionAt(x), false);
                 }
             }
             case MotionEvent.ACTION_UP -> {
-                setPressed(false);
-                choose(indexAt(event.getX()));
+                choose(indexAt(x));
+                hold(false);
             }
             case MotionEvent.ACTION_CANCEL -> {
-                setPressed(false);
                 select(selected, true);
+                hold(false);
             }
             default -> {}
         }
@@ -261,6 +312,7 @@ final class TabRow extends ViewGroup {
 
     private void choose(int index) {
         if (tabs.get(index).enabled()) {
+            slidePillTo(index, true);
             onSelect.accept(index);
         } else {
             select(selected, true);
@@ -268,21 +320,36 @@ final class TabRow extends ViewGroup {
     }
 
     private int indexAt(float x) {
-        return Math.max(0, Math.min(tabs.size() - 1, (int) (x * tabs.size() / Math.max(1, getWidth()))));
+        int nearest = 0;
+        for (int index = 1; index < centers.length; index++) {
+            if (Math.abs(centers[index] - x) < Math.abs(centers[nearest] - x)) {
+                nearest = index;
+            }
+        }
+        return nearest;
     }
 
-    private float clampedPosition(float x) {
-        float centered = (x * tabs.size()) / Math.max(1, getWidth()) - 0.5f;
-        return Math.max(0f, Math.min(tabs.size() - 1f, centered));
+    /** The pill position whose centre is at `x`. */
+    private float positionAt(float x) {
+        for (int index = 0; index + 1 < centers.length; index++) {
+            if (x <= centers[index + 1]) {
+                return index + Math.max(0f, (x - centers[index]) / (centers[index + 1] - centers[index]));
+            }
+        }
+        return centers.length - 1f;
     }
 
-    @Override
-    public void setPressed(boolean pressed) {
-        super.setPressed(pressed);
+    /** Turns the pill into the drop while a finger holds it, and back once it has arrived. */
+    private void hold(boolean held) {
+        isHeld = held;
         if (pressAnimation != null) {
             pressAnimation.cancel();
         }
-        pressAnimation = ValueAnimator.ofFloat(press, pressed ? 1f : 0f).setDuration(PRESS_MS);
+        pressAnimation = ValueAnimator.ofFloat(press, held ? 1f : 0f).setDuration(held ? PRESS_MS : RELEASE_MS);
+        if (!held && slide != null && slide.isRunning()) {
+            // A quick tap ends before the drop has formed: let it travel first.
+            pressAnimation = ValueAnimator.ofFloat(press, 1f, 1f, 0f).setDuration(SLIDE_MS + RELEASE_MS / 2);
+        }
         pressAnimation.addUpdateListener((animation) -> {
             press = (float) animation.getAnimatedValue();
             invalidate();
@@ -290,32 +357,26 @@ final class TabRow extends ViewGroup {
         pressAnimation.start();
     }
 
-    @Override
-    protected void dispatchSetPressed(boolean pressed) {
-        // The pill shows the press; the tabs themselves stay as they are.
-    }
+    // --- Layout ---
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int width = MeasureSpec.getSize(widthMeasureSpec);
         int height = MeasureSpec.getSize(heightMeasureSpec);
-        int tabWidth = width / Math.max(1, getChildCount());
         for (int index = 0; index < getChildCount(); index++) {
             getChildAt(index)
                 .measure(
-                    MeasureSpec.makeMeasureSpec(tabWidth, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(Math.round(widths[index]), MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
                 );
         }
-        setMeasuredDimension(width, height);
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), height);
     }
 
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
         for (int index = 0; index < getChildCount(); index++) {
-            View child = getChildAt(index);
-            int left = (index * (r - l)) / getChildCount();
-            child.layout(left, 0, left + child.getMeasuredWidth(), b - t);
+            int left = Math.round(centers[index] - widths[index] / 2f);
+            getChildAt(index).layout(left, 0, left + getChildAt(index).getMeasuredWidth(), b - t);
         }
     }
 }

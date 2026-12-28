@@ -1,6 +1,7 @@
 package app.capgo.nativenavigation;
 
 import android.graphics.Typeface;
+import android.os.Build;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -13,17 +14,21 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** The navigation bar: glass buttons at both ends, the title between them, no bar behind. */
+/**
+ * The navigation bar: glass buttons at both ends, the title between them, no bar behind. A title
+ * stands in the middle of the screen, with a subtitle it moves to the left beside the button.
+ */
 final class GlassNavbar extends ViewGroup {
 
-    static final int HEIGHT_DP = 52;
+    static final int HEIGHT_DP = 54;
     private static final int BUTTON_DP = 44;
-    private static final int GROUP_PADDING_DP = 3;
+    private static final BarButtons.Style BUTTONS = new BarButtons.Style(BUTTON_DP, 16, 16, 4);
     private static final int MARGIN_DP = 16;
-    private static final int TITLE_GAP_DP = 10;
+    private static final int TITLE_GAP_DP = 12;
     private static final int TITLE_SIZE_DP = 17;
     private static final int SUBTITLE_SIZE_DP = 12;
-    private static final int BACK_ICON_DP = 20;
+    private static final int SEMIBOLD = 600;
+    private static final int BACK_ICON_DP = 25;
 
     private final GlassChrome chrome;
     private final LinearLayout left;
@@ -42,6 +47,9 @@ final class GlassNavbar extends ViewGroup {
         titles.setOrientation(LinearLayout.VERTICAL);
         titles.setGravity(Gravity.CENTER);
         title = makeLine(TITLE_SIZE_DP, "sans-serif-medium");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            title.setTypeface(Typeface.create(Typeface.SANS_SERIF, SEMIBOLD, false));
+        }
         subtitle = makeLine(SUBTITLE_SIZE_DP, "sans-serif");
         // Not the default MATCH_PARENT: with it a line keeps its width when only its text changes.
         titles.addView(title, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
@@ -56,11 +64,12 @@ final class GlassNavbar extends ViewGroup {
         ChromeTheme theme = chrome.theme();
         showLine(title, options.optString("title", ""), theme.label());
         showLine(subtitle, options.optString("subtitle", ""), theme.secondaryLabel());
+        titles.setGravity(hasSubtitle() ? Gravity.START : Gravity.CENTER);
 
         List<BarItem> leftItems = BarItem.listFrom(options.optJSONArray("leftItems"));
         JSObject backButton = options.getJSObject("backButton");
         boolean hasBack = backButton != null && backButton.optBoolean("visible", false);
-        new BarButtons(chrome, BUTTON_DP, GROUP_PADDING_DP, (view, item) -> onTap(view, item, "left")).fill(
+        new BarButtons(chrome, BUTTONS, (view, item) -> onTap(view, item, "left")).fill(
             left,
             hasBack ? List.of() : leftItems
         );
@@ -71,11 +80,15 @@ final class GlassNavbar extends ViewGroup {
         // The first right item sits in the corner, the order UINavigationItem uses.
         List<BarItem> rightItems = new ArrayList<>(BarItem.listFrom(options.optJSONArray("rightItems")));
         Collections.reverse(rightItems);
-        new BarButtons(chrome, BUTTON_DP, GROUP_PADDING_DP, (view, item) -> onTap(view, item, "right")).fill(right, rightItems);
+        new BarButtons(chrome, BUTTONS, (view, item) -> onTap(view, item, "right")).fill(right, rightItems);
 
         List<BarItem> all = new ArrayList<>(leftItems);
         all.addAll(rightItems);
         chrome.menu().refresh(this, all);
+    }
+
+    private boolean hasSubtitle() {
+        return subtitle.getVisibility() == VISIBLE;
     }
 
     private void onTap(View view, BarItem item, String placement) {
@@ -146,16 +159,16 @@ final class GlassNavbar extends ViewGroup {
         place(left, margin);
         place(right, width - margin - right.getMeasuredWidth());
 
-        // Centred on the screen, moved aside only as far as the buttons require.
+        // Without a subtitle centred on the screen, moved aside only as far as the buttons require.
         int gap = chrome.px(TITLE_GAP_DP);
         int titleWidth = titles.getMeasuredWidth();
         int min = margin + left.getMeasuredWidth() + gap;
         int max = width - margin - right.getMeasuredWidth() - gap - titleWidth;
-        place(titles, Math.max(min, Math.min((width - titleWidth) / 2, max)));
+        place(titles, hasSubtitle() ? min : Math.max(min, Math.min((width - titleWidth) / 2, max)));
     }
 
     private void place(View view, int x) {
-        int y = (getHeight() - view.getMeasuredHeight()) / 2;
+        int y = (chrome.px(BUTTON_DP) - view.getMeasuredHeight()) / 2;
         view.layout(x, y, x + view.getMeasuredWidth(), y + view.getMeasuredHeight());
     }
 }

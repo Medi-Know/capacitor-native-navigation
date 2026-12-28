@@ -18,15 +18,11 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import java.util.function.Consumer;
 
-/**
- * The search tab: a magnifier that opens into a text field.
- *
- * {@link #setOpenness} runs from 0, the round tab button, to 1, the field.
- */
+/** The text field of the search bar: a magnifier, the input and a button that empties it. */
 final class SearchField extends FrameLayout {
 
     private static final int ICON_DP = 20;
-    private static final int PADDING_DP = 16;
+    private static final int PADDING_DP = 12;
     private static final int TEXT_DP = 17;
     private static final int CLEAR_DP = 44;
     private static final int CLEAR_DISC_DP = 18;
@@ -35,10 +31,8 @@ final class SearchField extends FrameLayout {
     private final ImageView magnifier;
     private final EditText input;
     private final ImageView clear;
-    private float openness = 0f;
-    private boolean isSilent = false;
 
-    SearchField(GlassChrome chrome, Consumer<String> onQuery, Consumer<String> onSubmit, Consumer<Boolean> onFocus) {
+    SearchField(GlassChrome chrome, Consumer<String> onQuery, Consumer<String> onSubmit) {
         super(chrome.getContext());
         this.chrome = chrome;
         magnifier = new ImageView(getContext());
@@ -62,9 +56,7 @@ final class SearchField extends FrameLayout {
                 @Override
                 public void afterTextChanged(Editable text) {
                     updateClear();
-                    if (!isSilent) {
-                        onQuery.accept(text.toString());
-                    }
+                    onQuery.accept(text.toString());
                 }
             }
         );
@@ -76,24 +68,25 @@ final class SearchField extends FrameLayout {
             endEditing();
             return true;
         });
-        input.setOnFocusChangeListener((view, hasFocus) -> onFocus.accept(hasFocus));
         clear = new ImageView(getContext());
         clear.setContentDescription("Text löschen");
         clear.setOnClickListener((view) -> input.setText(""));
 
-        addView(magnifier, new LayoutParams(chrome.px(ICON_DP), chrome.px(ICON_DP), Gravity.CENTER_VERTICAL));
+        LayoutParams iconParams = new LayoutParams(chrome.px(ICON_DP), chrome.px(ICON_DP), Gravity.CENTER_VERTICAL);
+        iconParams.leftMargin = chrome.px(PADDING_DP);
+        addView(magnifier, iconParams);
         LayoutParams inputParams = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         inputParams.leftMargin = chrome.px(PADDING_DP + ICON_DP + 8);
         inputParams.rightMargin = chrome.px(CLEAR_DP);
         addView(input, inputParams);
         addView(clear, new LayoutParams(chrome.px(CLEAR_DP), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
-        setOpenness(0f);
+        updateClear();
     }
 
-    /** Takes over the tab's icon, its placeholder and the current theme. */
-    void style(ChromeIcons.Icon icon, String placeholder) {
+    /** Takes over the placeholder and the current theme. */
+    void style(String placeholder) {
         ChromeTheme theme = chrome.theme();
-        Drawable glyph = (icon == null ? ChromeIcons.builtIn(getContext(), ChromeIcons.MAGNIFIER, ICON_DP) : icon).drawable().mutate();
+        Drawable glyph = ChromeIcons.builtIn(getContext(), ChromeIcons.MAGNIFIER, ICON_DP).drawable();
         glyph.setTint(theme.label());
         magnifier.setImageDrawable(glyph);
         input.setHint(placeholder);
@@ -108,7 +101,7 @@ final class SearchField extends FrameLayout {
     private Drawable makeClearIcon(ChromeTheme theme) {
         GradientDrawable disc = new GradientDrawable();
         disc.setShape(GradientDrawable.OVAL);
-        disc.setColor(theme.secondaryLabel());
+        disc.setColor(theme.label());
         disc.setSize(chrome.px(CLEAR_DISC_DP), chrome.px(CLEAR_DISC_DP));
         Drawable cross = ChromeIcons.builtIn(getContext(), ChromeIcons.XMARK, CLEAR_DISC_DP).drawable();
         cross.setTint(theme.dark() ? 0xFF1C1C1E : 0xFFFFFFFF);
@@ -118,51 +111,11 @@ final class SearchField extends FrameLayout {
         return icon;
     }
 
-    void setOpenness(float value) {
-        openness = value;
-        input.setAlpha(value);
-        // Hiding a focused view takes its focus, and the morph starts at 0 with the focus just set.
-        input.setVisibility(value > 0f || input.hasFocus() ? VISIBLE : INVISIBLE);
-        updateClear();
-        placeMagnifier();
-    }
-
     private void updateClear() {
-        clear.setVisibility(openness > 0.5f && input.length() > 0 ? VISIBLE : INVISIBLE);
-    }
-
-    private void placeMagnifier() {
-        float closed = (getWidth() - chrome.px(ICON_DP)) / 2f;
-        magnifier.setTranslationX(closed + (chrome.dp(PADDING_DP) - closed) * openness);
-    }
-
-    /**
-     * Closed, the margins leave the input no width, and Android gives no focus to a view without a
-     * size. One pixel is enough for the tap that opens the field to focus it right away.
-     */
-    @Override
-    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-        if (input.getMeasuredWidth() == 0) {
-            input.measure(
-                MeasureSpec.makeMeasureSpec(1, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY)
-            );
-        }
-    }
-
-    @Override
-    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
-        super.onSizeChanged(width, height, oldWidth, oldHeight);
-        placeMagnifier();
-    }
-
-    boolean isEditing() {
-        return input.hasFocus();
+        clear.setVisibility(input.length() > 0 ? VISIBLE : INVISIBLE);
     }
 
     void beginEditing() {
-        input.setVisibility(VISIBLE);
         input.requestFocus();
         // The input connection exists only once the focus change has been handled.
         input.post(() -> keyboard().showSoftInput(input, 0));
@@ -177,14 +130,11 @@ final class SearchField extends FrameLayout {
         chrome.focusPage();
     }
 
-    /** Empties the field; `silently` spares the page a query it did not ask for. */
-    void reset(boolean silently) {
-        if (input.length() == 0) {
-            return;
+    /** Empties the field and tells the page, unless it is empty already. */
+    void clear() {
+        if (input.length() > 0) {
+            input.setText("");
         }
-        isSilent = silently;
-        input.setText("");
-        isSilent = false;
     }
 
     private InputMethodManager keyboard() {

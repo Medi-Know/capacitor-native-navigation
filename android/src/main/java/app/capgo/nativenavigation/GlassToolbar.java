@@ -16,7 +16,7 @@ import org.json.JSONObject;
 final class GlassToolbar extends LinearLayout {
 
     static final int HEIGHT_DP = 48;
-    private static final int GROUP_PADDING_DP = 3;
+    private static final BarButtons.Style BUTTONS = new BarButtons.Style(HEIGHT_DP, 20, 14, 5);
     private static final int MARGIN_DP = 16;
     private static final int GAP_DP = 12;
     private static final int SCROLL_THRESHOLD_DP = 8;
@@ -24,12 +24,13 @@ final class GlassToolbar extends LinearLayout {
     private static final String DEFAULT_SEARCH_ID = "article-search";
 
     private final GlassChrome chrome;
+    private final ScrollDirection scroll;
     private boolean isScrolledAway = false;
-    private int lastScrollY = 0;
 
     GlassToolbar(GlassChrome chrome) {
         super(chrome.getContext());
         this.chrome = chrome;
+        scroll = new ScrollDirection(chrome.px(SCROLL_THRESHOLD_DP));
         setClipChildren(false);
         setClipToPadding(false);
         setGravity(Gravity.CENTER_VERTICAL);
@@ -54,7 +55,7 @@ final class GlassToolbar extends LinearLayout {
 
     private void addGroup(JSObject options, String key) {
         LinearLayout row = BarButtons.makeRow(chrome);
-        new BarButtons(chrome, HEIGHT_DP, GROUP_PADDING_DP, (view, item) -> emitTap(item.id(), item.title())).fill(
+        new BarButtons(chrome, BUTTONS, (view, item) -> emitTap(item.id(), item.title())).fill(
             row,
             BarItem.listFrom(options.optJSONArray(key))
         );
@@ -94,18 +95,13 @@ final class GlassToolbar extends LinearLayout {
 
     /** Brings the bar back and measures the next scroll from here. */
     void resetScroll(int scrollY) {
-        lastScrollY = scrollY;
+        scroll.reset(scrollY);
         setScrolledAway(false);
     }
 
     /** Down hides the bar, up shows it; it always shows at the top of the page. */
     void onPageScroll(int scrollY) {
-        int delta = scrollY - lastScrollY;
-        if (scrollY > 0 && Math.abs(delta) <= chrome.px(SCROLL_THRESHOLD_DP)) {
-            return;
-        }
-        lastScrollY = scrollY;
-        setScrolledAway(scrollY > 0 && delta > 0);
+        setScrolledAway(scroll.update(scrollY));
     }
 
     private void setScrolledAway(boolean away) {
