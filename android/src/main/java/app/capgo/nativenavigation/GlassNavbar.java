@@ -43,8 +43,9 @@ final class GlassNavbar extends ViewGroup {
         titles.setGravity(Gravity.CENTER);
         title = makeLine(TITLE_SIZE_DP, "sans-serif-medium");
         subtitle = makeLine(SUBTITLE_SIZE_DP, "sans-serif");
-        titles.addView(title);
-        titles.addView(subtitle);
+        // Not the default MATCH_PARENT: with it a line keeps its width when only its text changes.
+        titles.addView(title, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        titles.addView(subtitle, new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
         addView(titles);
         addView(left);
         addView(right);
