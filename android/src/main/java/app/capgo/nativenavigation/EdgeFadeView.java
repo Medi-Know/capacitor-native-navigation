@@ -16,8 +16,8 @@ import android.view.View;
 final class EdgeFadeView extends View {
 
     /** Share of the view, from the top, in which the effect is at full strength. */
-    private static final float SOLID_SHARE = 0.55f;
-    private static final float TINT_ALPHA = 0.72f;
+    private static final float SOLID_SHARE = 0.7f;
+    private static final float TINT_ALPHA = 0.8f;
     private static final float TINT_ALPHA_WITHOUT_BLUR = 0.94f;
 
     private final GlassChrome chrome;
@@ -67,7 +67,7 @@ final class EdgeFadeView extends View {
             0,
             getHeight(),
             new int[] { color, color, ChromeTheme.fade(color, 0.45f), ChromeTheme.fade(color, 0f) },
-            new float[] { 0f, SOLID_SHARE, 0.8f, 1f },
+            new float[] { 0f, SOLID_SHARE, 0.86f, 1f },
             Shader.TileMode.CLAMP
         );
     }

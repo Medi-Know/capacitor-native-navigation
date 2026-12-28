@@ -26,7 +26,7 @@ import java.util.function.BiConsumer;
 @SuppressLint("ViewConstructor")
 final class GlassChrome extends FrameLayout {
 
-    private static final int FADE_BELOW_NAVBAR_DP = 20;
+    private static final int FADE_BELOW_NAVBAR_DP = 24;
     private static final int MIN_BOTTOM_GAP_DP = 12;
     private static final int GAP_ABOVE_BUTTONS_DP = 8;
     /** Tallest gesture bar the floating bars may rest directly on; button bars get a gap. */

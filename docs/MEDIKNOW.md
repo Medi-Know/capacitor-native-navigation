@@ -14,6 +14,40 @@ The sections below were written while the changes still lived in a
 patch-package patch in the app repository; they describe the same hunks, now
 applied directly.
 
+## Android
+
+Upstream draws plain bars on Android. With `glass: { effect: 'liquidGlass' }` the fork draws its
+own, in the shape of the iOS 26 bars. The app sets this under `plugins.NativeNavigation` in its
+Capacitor config, so the first bar already has its look; `configure()` works too. Without the
+option the upstream bars stay, except that `setToolbar` exists only as glass.
+
+| Class | Task |
+|---|---|
+| `GlassChrome` | Transparent layer over the WebView that holds all bars; system insets, keyboard, theme |
+| `GlassNavbar`, `GlassToolbar`, `BarButtons`, `BarItem` | Buttons in glass groups, title, hide on scroll |
+| `GlassTabbar`, `TabRow`, `SearchField` | Tab capsule with a draggable pill, search tab that opens into a field |
+| `GlassMenu` | Menus; a submenu opens in place |
+| `GlassView`, `GlassBackdrop`, `GlassLens`, `EdgeFadeView`, `ChromeTheme` | The material |
+| `ChromeIcons`, `SvgIconRenderer`, `BadgedIconDrawable` | SVG and image icons |
+| `PageTransition` | Push and back slide |
+
+Things that are easy to break:
+
+- **`GlassBackdrop` always records the whole page.** Chromium keeps the tiles inside the clip it
+  was last drawn with. A node as small as a bar left blank areas in the page while scrolling.
+- **The blur is 18 dp and the tints are those of the app's own sheets** (`Glass.kt`), so change
+  both together. Blur needs Android 12, the bent rim Android 13. Older versions get a denser tint.
+- **Insets.** `--cap-native-navigation-top/bottom` are CSS px, include the system bars, and keep
+  their value while the keyboard is open or the toolbar is scrolled away. The navbar's height alone
+  is also set in px as the WebView tag `R.id.cap_native_navigation_additional_insets`; the app adds
+  it to `env(safe-area-inset-top)`. The plugin sets no inset listener on the WebView or its parent.
+- **Transitions keep the WebView visible** under a still of the old page and wait for
+  `postVisualStateCallback`. `end()` removes the still from every state, and a watchdog calls it.
+- **SF Symbols cannot be drawn here.** An icon needs `svg` or `src`; the app adds one per symbol.
+
+Tests: `./gradlew :capgo-capacitor-native-navigation:testDebugUnitTest` from an app that includes
+the plugin.
+
 ## History of the changes (originally the patch guide)
 
 **Status: experiment.** Applied to see whether an animated hide is worth
