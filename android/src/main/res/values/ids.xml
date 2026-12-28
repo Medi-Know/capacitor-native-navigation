@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Tag on the WebView holding an android.graphics.Rect with the space the native bars take
+        inside it, in px and without the system bars. The app adds it to the window insets it hands
+        to the WebView, so env(safe-area-inset-top) covers the navbar as it does on iOS.
+    -->
+    <item name="cap_native_navigation_additional_insets" type="id" />
+</resources>

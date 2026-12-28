@@ -13,7 +13,6 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -31,30 +30,25 @@ import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.webkit.WebView;
 import android.widget.TextView;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.widget.Toolbar;
-import androidx.core.graphics.PathParser;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
-import java.io.StringReader;
-import java.net.URLDecoder;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.function.Consumer;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
-import org.xmlpull.v1.XmlPullParser;
-import org.xmlpull.v1.XmlPullParserFactory;
 
 @CapacitorPlugin(name = "NativeNavigation")
 public class NativeNavigationPlugin extends Plugin {
@@ -75,6 +69,8 @@ public class NativeNavigationPlugin extends Plugin {
     private View navbarGlassSurface;
     private GlassBackdropView tabbarGlassBackdrop;
     private View tabbarGlassSurface;
+    private GlassChrome glassChrome;
+    private PageTransition pageTransition;
     private ImageView transitionSnapshot;
     private boolean enabled = true;
     private boolean navbarVisible = false;
@@ -112,6 +108,57 @@ public class NativeNavigationPlugin extends Plugin {
         if (activity != null) {
             activity.runOnUiThread(this::enableEdgeToEdge);
         }
+        // Read from capacitor.config, so the very first bar already has its look.
+        JSONObject glass = getConfig().getObject("glass");
+        if (glass != null) {
+            defaultGlassOptions = GlassOptions.from(toJsObject(glass), defaultGlassOptions);
+        }
+    }
+
+    @Override
+    protected void handleOnConfigurationChanged(Configuration newConfig) {
+        super.handleOnConfigurationChanged(newConfig);
+        if (glassChrome != null) {
+            glassChrome.refreshTheme();
+        }
+    }
+
+    /** Whether the bars are drawn by {@link GlassChrome}; curved bars stay with the plain path. */
+    private boolean usesGlassChrome() {
+        return defaultGlassOptions.isLiquidGlass();
+    }
+
+    private GlassChrome glassChrome() {
+        if (glassChrome == null) {
+            glassChrome = new GlassChrome(
+                getActivity(),
+                contentRoot(),
+                getBridge().getWebView(),
+                this::notifyListeners,
+                this::updateInsetsAndNotify
+            );
+        }
+        glassChrome.refreshTheme();
+        return glassChrome;
+    }
+
+    private static JSObject toJsObject(JSONObject raw) {
+        try {
+            return JSObject.fromJSONObject(raw);
+        } catch (JSONException error) {
+            return new JSObject();
+        }
+    }
+
+    /** Hands a bar's state to the glass chrome and resolves the call with the new insets. */
+    private void showInGlassChrome(PluginCall call, Consumer<JSObject> show) {
+        JSObject options = call.getData();
+        if (!enabled) {
+            options.put("hidden", true);
+        }
+        show.accept(options);
+        updateInsetsAndNotify();
+        call.resolve(insetsResult());
     }
 
     @PluginMethod
@@ -142,6 +189,12 @@ public class NativeNavigationPlugin extends Plugin {
                     tabbarBackdrop.setVisibility(View.GONE);
                 }
             }
+            if (!enabled && glassChrome != null) {
+                JSObject hidden = new JSObject().put("hidden", true);
+                glassChrome.setNavbar(hidden);
+                glassChrome.setTabbar(hidden);
+                glassChrome.setToolbar(hidden);
+            }
             if (enabled) {
                 reapplyVisibleChromeBackgrounds();
             }
@@ -153,6 +206,10 @@ public class NativeNavigationPlugin extends Plugin {
     @PluginMethod
     public void setNavbar(PluginCall call) {
         runOnUiThread(() -> {
+            if (usesGlassChrome()) {
+                showInGlassChrome(call, glassChrome()::setNavbar);
+                return;
+            }
             if (!enabled) {
                 navbarVisible = false;
                 updateInsetsAndNotify();
@@ -205,6 +262,10 @@ public class NativeNavigationPlugin extends Plugin {
     @PluginMethod
     public void setTabbar(PluginCall call) {
         runOnUiThread(() -> {
+            if (usesGlassChrome()) {
+                showInGlassChrome(call, glassChrome()::setTabbar);
+                return;
+            }
             if (!enabled) {
                 tabbarVisible = false;
                 updateInsetsAndNotify();
@@ -323,6 +384,21 @@ public class NativeNavigationPlugin extends Plugin {
         });
     }
 
+    /** The article toolbar exists only as glass, so it needs no plain counterpart. */
+    @PluginMethod
+    public void setToolbar(PluginCall call) {
+        runOnUiThread(() -> showInGlassChrome(call, glassChrome()::setToolbar));
+    }
+
+    /**
+     * Nothing to uncover on Android: the WebView stays where it is when the tab changes and keeps
+     * showing the old page until the new one is painted.
+     */
+    @PluginMethod
+    public void finishTabTransition(PluginCall call) {
+        call.resolve();
+    }
+
     @PluginMethod
     public void beginTransition(PluginCall call) {
         runOnUiThread(() -> {
@@ -344,27 +420,39 @@ public class NativeNavigationPlugin extends Plugin {
 
             if (transitionSnapshot != null) {
                 root.removeView(transitionSnapshot);
+                transitionSnapshot = null;
                 restoreTransitionRootBackground();
+            }
+
+            if (zoomSourceRect == null) {
+                if (!pageTransition().begin()) {
+                    call.reject("WebView unavailable");
+                    return;
+                }
+                JSObject started = transitionEvent(activeTransitionId, activeTransitionDirection, activeTransitionMs);
+                notifyListeners("transitionStart", started);
+                call.resolve(started);
+                return;
             }
 
             int transitionSurface = transitionSurfaceColor(webView);
             prepareTransitionRootBackground(root, transitionSurface);
             Bitmap bitmap = Bitmap.createBitmap(webView.getWidth(), webView.getHeight(), Bitmap.Config.ARGB_8888);
-            webView.draw(new Canvas(bitmap));
-            if (zoomSourceRect != null) {
-                Rect crop = bitmapCropRect(zoomSourceRect, bitmap);
-                bitmap = Bitmap.createBitmap(bitmap, crop.left, crop.top, crop.width(), crop.height());
-            }
+            Canvas canvas = new Canvas(bitmap);
+            canvas.translate(-webView.getScrollX(), -webView.getScrollY());
+            webView.draw(canvas);
+            Rect crop = bitmapCropRect(zoomSourceRect, bitmap);
+            bitmap = Bitmap.createBitmap(bitmap, crop.left, crop.top, crop.width(), crop.height());
             transitionSnapshot = new ImageView(getContext());
             transitionSnapshot.setImageBitmap(bitmap);
             transitionSnapshot.setBackgroundColor(transitionSurface);
             transitionSnapshot.setScaleType(ImageView.ScaleType.FIT_XY);
-            FrameLayout.LayoutParams params =
-                activeZoomSourceFrame == null
-                    ? new FrameLayout.LayoutParams(webView.getWidth(), webView.getHeight())
-                    : new FrameLayout.LayoutParams(Math.round(activeZoomSourceFrame.width()), Math.round(activeZoomSourceFrame.height()));
-            params.leftMargin = activeZoomSourceFrame == null ? webView.getLeft() : Math.round(activeZoomSourceFrame.left);
-            params.topMargin = activeZoomSourceFrame == null ? webView.getTop() : Math.round(activeZoomSourceFrame.top);
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                Math.round(activeZoomSourceFrame.width()),
+                Math.round(activeZoomSourceFrame.height())
+            );
+            params.leftMargin = Math.round(activeZoomSourceFrame.left);
+            params.topMargin = Math.round(activeZoomSourceFrame.top);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && activeZoomCornerRadius > 0) {
                 transitionSnapshot.setClipToOutline(true);
                 transitionSnapshot.setOutlineProvider(roundRectOutlineProvider(activeZoomCornerRadius));
@@ -395,7 +483,6 @@ public class NativeNavigationPlugin extends Plugin {
             String direction = call.getString("direction", activeTransitionDirection);
             Double duration = call.getDouble("duration");
             int durationMs = duration == null ? activeTransitionMs : Math.max(0, duration.intValue());
-            float width = webView.getWidth();
             if ("zoom".equals(direction)) {
                 RectF sourceRect = transitionRect(call.getObject("sourceRect", null));
                 RectF targetRect = transitionRect(call.getObject("targetRect", null));
@@ -412,57 +499,21 @@ public class NativeNavigationPlugin extends Plugin {
                 );
                 return;
             }
-            float startTranslation;
-            float snapshotEndTranslation;
-            if ("back".equals(direction)) {
-                startTranslation = -width * 0.3f;
-                snapshotEndTranslation = width;
-            } else if ("tab".equals(direction) || "root".equals(direction) || "none".equals(direction)) {
-                startTranslation = 0;
-                snapshotEndTranslation = 0;
-            } else {
-                startTranslation = width;
-                snapshotEndTranslation = -width * 0.3f;
-            }
-
-            boolean stationaryTransition = isStationaryTransition(direction);
-            webView.setTranslationX(startTranslation);
-            webView.setAlpha(stationaryTransition ? 1f : 0.01f);
-            View snapshot = transitionSnapshot;
             JSObject event = transitionEvent(transitionId, direction, durationMs);
-            Runnable finish = () -> {
-                FrameLayout root = contentRoot();
-                if (root != null && transitionSnapshot != null) {
-                    root.removeView(transitionSnapshot);
-                }
-                restoreTransitionRootBackground();
-                transitionSnapshot = null;
+            pageTransition().finish(direction, durationMs, () -> {
                 activeTransitionId = null;
-                activeZoomSourceFrame = null;
-                webView.setTranslationX(0);
-                webView.setAlpha(1f);
                 notifyListeners("transitionEnd", event);
                 call.resolve(event);
-            };
-
-            if (durationMs == 0) {
-                finish.run();
-                return;
-            }
-
-            webView.animate().translationX(0).alpha(1f).setDuration(durationMs).start();
-            if (snapshot != null) {
-                snapshot
-                    .animate()
-                    .translationX(snapshotEndTranslation)
-                    .alpha(stationaryTransition ? 0f : 0.75f)
-                    .setDuration(durationMs)
-                    .withEndAction(finish)
-                    .start();
-            } else {
-                webView.postDelayed(finish, durationMs);
-            }
+            });
         });
+    }
+
+    private PageTransition pageTransition() {
+        if (pageTransition == null) {
+            WebView webView = getBridge().getWebView();
+            pageTransition = new PageTransition(webView, () -> transitionSurfaceColor(webView));
+        }
+        return pageTransition;
     }
 
     @PluginMethod
@@ -613,9 +664,9 @@ public class NativeNavigationPlugin extends Plugin {
         if (width <= 0 || height <= 0) {
             return null;
         }
-        float x = (float) object.optDouble("x", 0);
-        float y = (float) object.optDouble("y", 0);
-        return new RectF(x, y, x + (float) width, y + (float) height);
+        float x = dp(object.optDouble("x", 0));
+        float y = dp(object.optDouble("y", 0));
+        return new RectF(x, y, x + dp(width), y + dp(height));
     }
 
     private RectF rootFrame(RectF viewportRect, View webView) {
@@ -856,153 +907,8 @@ public class NativeNavigationPlugin extends Plugin {
     }
 
     private Drawable iconFrom(JSONObject descriptor) {
-        if (descriptor == null) {
-            return null;
-        }
-        String svg = svgFrom(descriptor);
-        if (svg != null && !svg.isEmpty()) {
-            return SvgIconRenderer.render(getContext().getResources(), svg, iconSizeDp(descriptor));
-        }
-        JSONObject android = descriptor.optJSONObject("android");
-        String resource = android == null ? null : android.optString("resource", null);
-        if (resource == null || resource.isEmpty()) {
-            resource = android == null ? null : android.optString("image", null);
-        }
-        if (resource == null || resource.isEmpty()) {
-            resource = descriptor.optString("src", null);
-        }
-        String inlineSvg = inlineSvgFrom(resource);
-        if (inlineSvg != null) {
-            return SvgIconRenderer.render(getContext().getResources(), inlineSvg, iconSizeDp(descriptor));
-        }
-        if (resource == null || resource.isEmpty()) {
-            return null;
-        }
-        int id = getContext().getResources().getIdentifier(resource, "drawable", getContext().getPackageName());
-        if (id == 0) {
-            id = getContext().getResources().getIdentifier(resource, "mipmap", getContext().getPackageName());
-        }
-        if (id == 0) {
-            id = getContext().getResources().getIdentifier(resource, "drawable", "android");
-        }
-        return id == 0 ? null : AppCompatResources.getDrawable(getContext(), id);
-    }
-
-    private String svgFrom(JSONObject descriptor) {
-        JSONObject android = descriptor.optJSONObject("android");
-        if (android != null) {
-            String svg = android.optString("svg", null);
-            if (svg != null && !svg.isEmpty()) {
-                return svg;
-            }
-        }
-        String svg = descriptor.optString("svg", null);
-        if (svg != null && !svg.isEmpty()) {
-            return svg;
-        }
-        return inlineSvgFrom(descriptor.optString("src", null));
-    }
-
-    private String inlineSvgFrom(String value) {
-        if (value == null) {
-            return null;
-        }
-        String trimmed = value.trim();
-        if (trimmed.startsWith("<svg")) {
-            return trimmed;
-        }
-        String lower = trimmed.toLowerCase();
-        if (!lower.startsWith("data:image/svg+xml")) {
-            return null;
-        }
-        int comma = trimmed.indexOf(',');
-        if (comma < 0) {
-            return null;
-        }
-        String meta = trimmed.substring(0, comma);
-        String payload = trimmed.substring(comma + 1);
-        try {
-            if (meta.contains(";base64")) {
-                byte[] decoded = android.util.Base64.decode(payload, android.util.Base64.DEFAULT);
-                return new String(decoded, "UTF-8");
-            }
-            return URLDecoder.decode(payload, "UTF-8");
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    private int iconSizeDp(JSONObject descriptor) {
-        double width = descriptor.optDouble("width", 24);
-        return (int) Math.max(1, Math.round(width));
-    }
-
-    private static String attr(XmlPullParser parser, String name) {
-        return parser.getAttributeValue(null, name);
-    }
-
-    private static Float length(String value) {
-        if (value == null || value.trim().isEmpty()) {
-            return null;
-        }
-        Matcher matcher = SvgIconRenderer.NUMBER_PATTERN.matcher(value.trim());
-        return matcher.find() ? Float.parseFloat(matcher.group()) : null;
-    }
-
-    private static final class SvgStyle {
-
-        boolean fill = true;
-        boolean stroke = false;
-        float strokeWidth = 2f;
-        Paint.Cap lineCap = Paint.Cap.BUTT;
-        Paint.Join lineJoin = Paint.Join.MITER;
-        int alpha = 255;
-
-        SvgStyle copy() {
-            SvgStyle copy = new SvgStyle();
-            copy.fill = fill;
-            copy.stroke = stroke;
-            copy.strokeWidth = strokeWidth;
-            copy.lineCap = lineCap;
-            copy.lineJoin = lineJoin;
-            copy.alpha = alpha;
-            return copy;
-        }
-
-        void apply(XmlPullParser parser) {
-            String fillValue = attr(parser, "fill");
-            if (fillValue != null) {
-                fill = !"none".equalsIgnoreCase(fillValue);
-            }
-            String strokeValue = attr(parser, "stroke");
-            if (strokeValue != null) {
-                stroke = !"none".equalsIgnoreCase(strokeValue);
-            }
-            Float width = length(attr(parser, "stroke-width"));
-            if (width != null) {
-                strokeWidth = width;
-            }
-            Float opacity = length(attr(parser, "opacity"));
-            if (opacity != null) {
-                alpha = Math.max(0, Math.min(255, Math.round(opacity * 255)));
-            }
-            String cap = attr(parser, "stroke-linecap");
-            if ("round".equalsIgnoreCase(cap)) {
-                lineCap = Paint.Cap.ROUND;
-            } else if ("square".equalsIgnoreCase(cap)) {
-                lineCap = Paint.Cap.SQUARE;
-            } else if (cap != null) {
-                lineCap = Paint.Cap.BUTT;
-            }
-            String join = attr(parser, "stroke-linejoin");
-            if ("round".equalsIgnoreCase(join)) {
-                lineJoin = Paint.Join.ROUND;
-            } else if ("bevel".equalsIgnoreCase(join)) {
-                lineJoin = Paint.Join.BEVEL;
-            } else if (join != null) {
-                lineJoin = Paint.Join.MITER;
-            }
-        }
+        ChromeIcons.Icon icon = ChromeIcons.from(getContext(), descriptor);
+        return icon == null ? null : icon.drawable();
     }
 
     private static final class NativeTabItem {
@@ -1304,173 +1210,6 @@ public class NativeNavigationPlugin extends Plugin {
 
         private int dp(int value) {
             return Math.round(value * getResources().getDisplayMetrics().density);
-        }
-    }
-
-    private static final class SvgIconRenderer {
-
-        private static final Pattern NUMBER_PATTERN = Pattern.compile("[-+]?(?:\\d*\\.\\d+|\\d+\\.?)(?:[eE][-+]?\\d+)?");
-
-        static Drawable render(Resources resources, String svg, int iconSizeDp) {
-            int sizePx = Math.max(1, Math.round(iconSizeDp * resources.getDisplayMetrics().density));
-            Bitmap bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(bitmap);
-            RectF viewBox = viewBox(svg, iconSizeDp);
-            canvas.scale(sizePx / Math.max(viewBox.width(), 1f), sizePx / Math.max(viewBox.height(), 1f));
-            canvas.translate(-viewBox.left, -viewBox.top);
-
-            try {
-                XmlPullParser parser = XmlPullParserFactory.newInstance().newPullParser();
-                parser.setInput(new StringReader(svg));
-                ArrayDeque<SvgStyle> styles = new ArrayDeque<>();
-                styles.push(new SvgStyle());
-                int event = parser.getEventType();
-                while (event != XmlPullParser.END_DOCUMENT) {
-                    if (event == XmlPullParser.START_TAG) {
-                        SvgStyle style = styles.peek().copy();
-                        style.apply(parser);
-                        styles.push(style);
-                        drawElement(canvas, parser, style);
-                    } else if (event == XmlPullParser.END_TAG && styles.size() > 1) {
-                        styles.pop();
-                    }
-                    event = parser.next();
-                }
-            } catch (Exception ignored) {}
-
-            BitmapDrawable drawable = new BitmapDrawable(resources, bitmap);
-            drawable.setBounds(0, 0, sizePx, sizePx);
-            return drawable;
-        }
-
-        private static void drawElement(Canvas canvas, XmlPullParser parser, SvgStyle style) {
-            String name = parser.getName().toLowerCase();
-            if ("path".equals(name)) {
-                Path path = path(attr(parser, "d"));
-                if (path != null) {
-                    drawPath(canvas, path, style);
-                }
-            } else if ("line".equals(name)) {
-                Path path = new Path();
-                path.moveTo(value(attr(parser, "x1")), value(attr(parser, "y1")));
-                path.lineTo(value(attr(parser, "x2")), value(attr(parser, "y2")));
-                drawPath(canvas, path, style);
-            } else if ("polyline".equals(name) || "polygon".equals(name)) {
-                Path path = pointsPath(attr(parser, "points"), "polygon".equals(name));
-                if (path != null) {
-                    drawPath(canvas, path, style);
-                }
-            } else if ("circle".equals(name)) {
-                float cx = value(attr(parser, "cx"));
-                float cy = value(attr(parser, "cy"));
-                float radius = value(attr(parser, "r"));
-                Path path = new Path();
-                path.addOval(new RectF(cx - radius, cy - radius, cx + radius, cy + radius), Path.Direction.CW);
-                drawPath(canvas, path, style);
-            } else if ("rect".equals(name)) {
-                float x = value(attr(parser, "x"));
-                float y = value(attr(parser, "y"));
-                float width = value(attr(parser, "width"));
-                float height = value(attr(parser, "height"));
-                float radius = Math.max(value(attr(parser, "rx")), value(attr(parser, "ry")));
-                Path path = new Path();
-                RectF rect = new RectF(x, y, x + width, y + height);
-                if (radius > 0) {
-                    path.addRoundRect(rect, radius, radius, Path.Direction.CW);
-                } else {
-                    path.addRect(rect, Path.Direction.CW);
-                }
-                drawPath(canvas, path, style);
-            }
-        }
-
-        private static void drawPath(Canvas canvas, Path path, SvgStyle style) {
-            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            paint.setColor(Color.BLACK);
-            paint.setAlpha(style.alpha);
-            if (style.fill) {
-                paint.setStyle(Paint.Style.FILL);
-                canvas.drawPath(path, paint);
-            }
-            if (style.stroke) {
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(style.strokeWidth);
-                paint.setStrokeCap(style.lineCap);
-                paint.setStrokeJoin(style.lineJoin);
-                canvas.drawPath(path, paint);
-            }
-        }
-
-        private static Path path(String data) {
-            if (data == null || data.isEmpty()) {
-                return null;
-            }
-            try {
-                return PathParser.createPathFromPathData(data);
-            } catch (RuntimeException ignored) {
-                return null;
-            }
-        }
-
-        private static Path pointsPath(String value, boolean closed) {
-            List<Float> numbers = numbers(value);
-            if (numbers.size() < 2) {
-                return null;
-            }
-            Path path = new Path();
-            path.moveTo(numbers.get(0), numbers.get(1));
-            for (int index = 2; index + 1 < numbers.size(); index += 2) {
-                path.lineTo(numbers.get(index), numbers.get(index + 1));
-            }
-            if (closed) {
-                path.close();
-            }
-            return path;
-        }
-
-        private static RectF viewBox(String svg, int iconSizeDp) {
-            List<Float> viewBoxValues = numbers(attribute(svg, "viewBox"));
-            if (viewBoxValues.size() >= 4) {
-                return new RectF(
-                    viewBoxValues.get(0),
-                    viewBoxValues.get(1),
-                    viewBoxValues.get(0) + viewBoxValues.get(2),
-                    viewBoxValues.get(1) + viewBoxValues.get(3)
-                );
-            }
-            float width = value(attribute(svg, "width"));
-            float height = value(attribute(svg, "height"));
-            if (width <= 0 || height <= 0) {
-                width = iconSizeDp;
-                height = iconSizeDp;
-            }
-            return new RectF(0, 0, width, height);
-        }
-
-        private static String attribute(String svg, String name) {
-            if (svg == null) {
-                return null;
-            }
-            Pattern pattern = Pattern.compile(name + "\\s*=\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
-            Matcher matcher = pattern.matcher(svg);
-            return matcher.find() ? matcher.group(1) : null;
-        }
-
-        private static float value(String value) {
-            Float parsed = length(value);
-            return parsed == null ? 0f : parsed;
-        }
-
-        private static List<Float> numbers(String value) {
-            List<Float> numbers = new ArrayList<>();
-            if (value == null) {
-                return numbers;
-            }
-            Matcher matcher = NUMBER_PATTERN.matcher(value);
-            while (matcher.find()) {
-                numbers.add(Float.parseFloat(matcher.group()));
-            }
-            return numbers;
         }
     }
 
@@ -1847,6 +1586,7 @@ public class NativeNavigationPlugin extends Plugin {
 
     private void updateInsetsAndNotify() {
         layoutChrome();
+        publishAdditionalInsets();
         JSObject insets = currentInsets();
         JSObject event = new JSObject();
         event.put("insets", insets);
@@ -1882,9 +1622,35 @@ public class NativeNavigationPlugin extends Plugin {
         getBridge().getWebView().evaluateJavascript(script, null);
     }
 
+    /** Hands the navbar's height to the app, which adds it to the WebView's window insets. */
+    private void publishAdditionalInsets() {
+        if (glassChrome == null) {
+            return;
+        }
+        WebView webView = getBridge().getWebView();
+        Rect insets = glassChrome.additionalInsets();
+        if (insets.equals(webView.getTag(R.id.cap_native_navigation_additional_insets))) {
+            return;
+        }
+        webView.setTag(R.id.cap_native_navigation_additional_insets, insets);
+        webView.requestApplyInsets();
+    }
+
     private JSObject currentInsets() {
-        int top = navbarVisible ? statusBarInset() + dp(DEFAULT_NAVBAR_DP) : 0;
-        int bottom = tabbarVisible ? navigationBarInset() + dp(tabbarStyle.totalHeight()) + dp(tabbarStyle.bottomGap) : 0;
+        if (glassChrome != null) {
+            Rect covered = glassChrome.coveredByBars();
+            JSObject insets = new JSObject();
+            insets.put("top", covered.top);
+            insets.put("right", 0);
+            insets.put("bottom", covered.bottom);
+            insets.put("left", 0);
+            insets.put("navbarHeight", covered.top);
+            insets.put("tabbarHeight", glassChrome.isTabbarShown() ? covered.bottom : 0);
+            return insets;
+        }
+        float density = getContext().getResources().getDisplayMetrics().density;
+        int top = navbarVisible ? Math.round(statusBarInset() / density) + DEFAULT_NAVBAR_DP : 0;
+        int bottom = tabbarVisible ? Math.round(navigationBarInset() / density) + tabbarStyle.totalHeight() + tabbarStyle.bottomGap : 0;
         JSObject insets = new JSObject();
         insets.put("top", top);
         insets.put("right", 0);
@@ -1907,10 +1673,6 @@ public class NativeNavigationPlugin extends Plugin {
         event.put("direction", direction);
         event.put("duration", duration);
         return event;
-    }
-
-    private boolean isStationaryTransition(String direction) {
-        return "tab".equals(direction) || "root".equals(direction) || "none".equals(direction);
     }
 
     private void prepareTransitionRootBackground(FrameLayout root, int surfaceColor) {
@@ -1944,6 +1706,9 @@ public class NativeNavigationPlugin extends Plugin {
     }
 
     private int transitionSurfaceColor(View webView) {
+        if (glassChrome != null) {
+            return withAlpha(glassChrome.backdrop().pageColor(), 255);
+        }
         Drawable background = webView.getBackground();
         if (background instanceof ColorDrawable) {
             int color = ((ColorDrawable) background).getColor();
