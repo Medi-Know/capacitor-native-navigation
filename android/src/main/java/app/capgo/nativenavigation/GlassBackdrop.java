@@ -16,29 +16,37 @@ import java.util.List;
 /**
  * The live page behind the glass, blurred once and shared by all glass views.
  *
- * Glass views register here and are redrawn only in frames in which the page itself changed, so a
- * still page costs nothing.
+ * The page is blurred on a quarter of its size, which looks the same and leaves a sixteenth of the
+ * pixels. The copy refers to the page's own render nodes and is recorded again only for frames in
+ * which the page changes, so a still page costs nothing.
  */
 final class GlassBackdrop implements ViewTreeObserver.OnPreDrawListener {
 
     /** The same radius as the glass of the app's own sheets, so both look alike. */
     private static final float BLUR_DP = 18f;
+    /** How many times smaller than the page its blurred copy is. */
+    private static final int DOWNSCALE = 4;
 
     private final ViewGroup root;
     private final View chrome;
     private final View webView;
-    private final List<View> consumers = new ArrayList<>();
+    private final List<Consumer> consumers = new ArrayList<>();
     private final int[] rootLocation = new int[2];
     private final int[] targetLocation = new int[2];
     private int pageColor;
     private long lastSignature;
     private RenderNode page;
-    private boolean isStale = true;
 
     GlassBackdrop(ViewGroup root, View chrome, View webView) {
         this.root = root;
         this.chrome = chrome;
         this.webView = webView;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // Chromium draws the page for one size and place of its target. Drawn into the window
+            // and into the glass, it would adjust itself to each in turn and never come to rest.
+            // On a layer it draws once and both show the result.
+            webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        }
     }
 
     void setPageColor(int color) {
@@ -46,89 +54,108 @@ final class GlassBackdrop implements ViewTreeObserver.OnPreDrawListener {
             return;
         }
         pageColor = color;
-        invalidateConsumers();
+        for (Consumer consumer : consumers) {
+            consumer.view.invalidate();
+        }
     }
 
     int pageColor() {
         return pageColor;
     }
 
-    void register(View consumer) {
-        consumers.add(consumer);
+    void register(View view) {
+        consumers.add(new Consumer(view));
     }
 
-    void unregister(View consumer) {
-        consumers.remove(consumer);
+    void unregister(View view) {
+        consumers.removeIf((consumer) -> consumer.view == view);
     }
 
     @Override
     public boolean onPreDraw() {
-        long signature = signature();
-        if (webView.isDirty() || signature != lastSignature) {
-            lastSignature = signature;
-            invalidateConsumers();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            update();
         }
         return true;
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private void update() {
+        root.getLocationInWindow(rootLocation);
+        boolean isSeen = false;
+        for (Consumer consumer : consumers) {
+            if (consumer.view.isShown()) {
+                isSeen = true;
+                consumer.follow();
+            }
+        }
+        if (!isSeen || root.getWidth() == 0 || root.getHeight() == 0) {
+            return;
+        }
+        long signature = signature();
+        if (page == null || !page.hasDisplayList() || webView.isDirty() || signature != lastSignature) {
+            lastSignature = signature;
+            recordPage();
+        }
     }
 
     /** Draws the blurred page into `canvas`, whose origin is the top left corner of `target`. */
     @RequiresApi(Build.VERSION_CODES.S)
     void draw(Canvas canvas, View target) {
-        if (root.getWidth() == 0 || root.getHeight() == 0) {
-            return;
-        }
         if (page == null) {
-            float radius = BLUR_DP * root.getResources().getDisplayMetrics().density;
-            page = new RenderNode("nativeNavigationPage");
-            page.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
-        }
-        if (isStale || !page.hasDisplayList()) {
-            isStale = false;
-            recordPage();
+            return;
         }
         root.getLocationInWindow(rootLocation);
         target.getLocationInWindow(targetLocation);
         int save = canvas.save();
         canvas.translate(rootLocation[0] - targetLocation[0], rootLocation[1] - targetLocation[1]);
+        canvas.scale(DOWNSCALE, DOWNSCALE);
         canvas.drawRenderNode(page);
         canvas.restoreToCount(save);
     }
 
-    /**
-     * Records the whole page, never just the part behind a bar: Chromium keeps the tiles inside
-     * the clip it was last drawn with, so a smaller node leaves blank areas in the page itself.
-     */
     @RequiresApi(Build.VERSION_CODES.S)
     private void recordPage() {
-        page.setPosition(0, 0, root.getWidth(), root.getHeight());
+        if (page == null) {
+            float radius = (BLUR_DP * root.getResources().getDisplayMetrics().density) / DOWNSCALE;
+            page = new RenderNode("nativeNavigationPage");
+            page.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
+        }
+        page.setPosition(0, 0, shrink(root.getWidth()), shrink(root.getHeight()));
         RecordingCanvas canvas = page.beginRecording();
         try {
             canvas.drawColor(pageColor);
-            for (int index = 0; index < root.getChildCount(); index++) {
-                View child = root.getChildAt(index);
-                if (child == chrome) {
-                    // Anything above the chrome lies in front of the glass, not behind it.
-                    break;
-                }
-                if (child.getVisibility() != View.VISIBLE || child.getWidth() == 0) {
-                    continue;
-                }
-                int save = canvas.save();
-                canvas.translate(child.getLeft(), child.getTop());
-                canvas.concat(child.getMatrix());
-                child.draw(canvas);
-                canvas.restoreToCount(save);
-            }
+            canvas.scale(1f / DOWNSCALE, 1f / DOWNSCALE);
+            drawBelowChrome(canvas);
         } finally {
             page.endRecording();
         }
     }
 
-    private void invalidateConsumers() {
-        isStale = true;
-        for (View consumer : consumers) {
-            if (consumer.isShown()) {
-                consumer.invalidate();
+    private static int shrink(int size) {
+        return (size + DOWNSCALE - 1) / DOWNSCALE;
+    }
+
+    /**
+     * Draws what lies behind the glass. Through the parent, because only a parent draws its
+     * children as references to their render nodes; `child.draw` would draw the web page anew.
+     */
+    @RequiresApi(Build.VERSION_CODES.S)
+    private void drawBelowChrome(Canvas canvas) {
+        List<View> hidden = new ArrayList<>();
+        for (int index = Math.max(0, root.indexOfChild(chrome)); index < root.getChildCount(); index++) {
+            View child = root.getChildAt(index);
+            if (child.getVisibility() == View.VISIBLE) {
+                hidden.add(child);
+                // Changes only what this drawing sees, without a new layout or frame.
+                child.setTransitionVisibility(View.INVISIBLE);
+            }
+        }
+        try {
+            root.draw(canvas);
+        } finally {
+            for (View child : hidden) {
+                child.setTransitionVisibility(View.VISIBLE);
             }
         }
     }
@@ -137,16 +164,40 @@ final class GlassBackdrop implements ViewTreeObserver.OnPreDrawListener {
     private long signature() {
         long signature = webView.getScrollY();
         signature = signature * 31 + root.getWidth() * 4096L + root.getHeight();
-        signature = signature * 31 + Float.floatToIntBits(webView.getTranslationX());
+        signature = signature * 31 + pageColor;
         for (int index = 0; index < root.getChildCount(); index++) {
             View child = root.getChildAt(index);
             if (child == chrome) {
                 break;
             }
-            signature = signature * 31 + Float.floatToIntBits(child.getTranslationX());
-            signature = signature * 31 + Float.floatToIntBits(child.getAlpha());
             signature = signature * 31 + System.identityHashCode(child);
+            signature = signature * 31 + child.getVisibility();
+            signature = signature * 31 + Float.floatToIntBits(child.getTranslationX());
+            signature = signature * 31 + Float.floatToIntBits(child.getTranslationY());
+            signature = signature * 31 + Float.floatToIntBits(child.getAlpha());
         }
         return signature;
+    }
+
+    /** A glass view and the place it was last drawn for. */
+    private static final class Consumer {
+
+        final View view;
+        private final int[] drawnAt = new int[2];
+        private final int[] now = new int[2];
+
+        Consumer(View view) {
+            this.view = view;
+        }
+
+        /** Moving a view does not draw it again, so its glass would keep showing the old place. */
+        void follow() {
+            view.getLocationInWindow(now);
+            if (now[0] != drawnAt[0] || now[1] != drawnAt[1]) {
+                drawnAt[0] = now[0];
+                drawnAt[1] = now[1];
+                view.invalidate();
+            }
+        }
     }
 }
