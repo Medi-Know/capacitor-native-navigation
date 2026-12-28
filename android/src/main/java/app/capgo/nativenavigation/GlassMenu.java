@@ -13,7 +13,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
-import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -26,7 +26,9 @@ import androidx.core.view.AccessibilityDelegateCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import com.getcapacitor.JSObject;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The menu a navbar button opens, the counterpart of UIMenu: it grows out of its button, ticks
@@ -42,7 +44,7 @@ final class GlassMenu extends FrameLayout {
     private static final int EDGE_DP = 12;
     private static final int OFFSET_DP = 6;
     private static final int ICON_BOX_DP = 24;
-    private static final int TEXT_DP = 16;
+    private static final int TEXT_SP = 16;
     private static final int PADDING_DP = 8;
     private static final float DISABLED_ALPHA = 0.35f;
     private static final float CLOSED_SCALE = 0.35f;
@@ -63,6 +65,8 @@ final class GlassMenu extends FrameLayout {
     private String anchorId;
     private List<BarItem> shownEntries = List.of();
     private boolean isOpen = false;
+    /** The views behind the open menu, with the accessibility setting to give back. */
+    private final Map<View, Integer> covered = new LinkedHashMap<>();
 
     GlassMenu(GlassChrome chrome) {
         super(chrome.getContext());
@@ -120,7 +124,44 @@ final class GlassMenu extends FrameLayout {
             .start();
         listenForBack();
         ViewCompat.setAccessibilityPaneTitle(card, item.title());
-        rows.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED);
+        coverPage();
+        focusFirstRow();
+    }
+
+    /** Hides everything behind the menu from TalkBack, as a dialog would. */
+    private void coverPage() {
+        uncoverPage();
+        for (ViewGroup parent = chrome, child = this; parent != null; child = parent, parent = parentInContent(parent)) {
+            for (int index = 0; index < parent.getChildCount(); index++) {
+                View view = parent.getChildAt(index);
+                if (view != child) {
+                    covered.put(view, view.getImportantForAccessibility());
+                    view.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                }
+            }
+        }
+    }
+
+    private static ViewGroup parentInContent(ViewGroup view) {
+        return view.getId() != android.R.id.content && view.getParent() instanceof ViewGroup parent ? parent : null;
+    }
+
+    private void uncoverPage() {
+        covered.forEach(View::setImportantForAccessibility);
+        covered.clear();
+    }
+
+    private void focusFirstRow() {
+        // After the layout, before which a row cannot take the focus.
+        post(() -> {
+            if (isOpen && rows.getChildCount() > 0) {
+                focus(rows.getChildAt(0));
+            }
+        });
+    }
+
+    private static void focus(View view) {
+        view.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
     }
 
     void dismiss() {
@@ -129,6 +170,11 @@ final class GlassMenu extends FrameLayout {
         }
         isOpen = false;
         backCallback.setEnabled(false);
+        uncoverPage();
+        View anchor = owner.findViewWithTag(anchorId);
+        if (anchor != null) {
+            focus(anchor);
+        }
         card
             .animate()
             .scaleX(CLOSED_SCALE)
@@ -212,6 +258,7 @@ final class GlassMenu extends FrameLayout {
 
     private void crossfade(Runnable change) {
         change.run();
+        focusFirstRow();
         rows.setAlpha(0f);
         rows.animate().alpha(1f).setDuration(CLOSE_MS).start();
     }
@@ -271,7 +318,7 @@ final class GlassMenu extends FrameLayout {
         TextView label = new TextView(getContext());
         label.setText(text);
         label.setTextColor(color);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_PX, chrome.dp(TEXT_DP));
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, TEXT_SP);
         label.setTypeface(Typeface.create(strong ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
         label.setMaxLines(2);
         label.setPadding(chrome.px(10), chrome.px(8), chrome.px(8), chrome.px(8));
