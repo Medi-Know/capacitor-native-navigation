@@ -34,4 +34,9 @@ public class TabSpacingTest {
     public void noTabsNeedNoRoom() {
         assertEquals(0, TabSpacing.widths(new float[0], 300f, 20f).length);
     }
+
+    @Test
+    public void aBarAtTheTopGivesEveryWordTheSameRoom() {
+        assertArrayEquals(new float[] { 72, 107, 50 }, TabSpacing.natural(new float[] { 40, 75, 18 }, 229), 0.01f);
+    }
 }

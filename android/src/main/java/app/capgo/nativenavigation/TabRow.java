@@ -30,6 +30,8 @@ final class TabRow extends ViewGroup {
     /** How far a pill reaches over the tabs beside its own. */
     private static final float PILL_OVERLAP_DP = 10f;
     private static final float LABEL_PADDING_DP = 23.3f;
+    /** Room around a word in a bar at the top; there the pill covers just that. */
+    private static final float TOP_LABEL_PADDING_DP = 32f;
     private static final float FOCUS_RING_DP = 2f;
     private static final long SLIDE_MS = 260;
     private static final long PRESS_MS = 130;
@@ -66,6 +68,7 @@ final class TabRow extends ViewGroup {
     private ValueAnimator pressAnimation;
     private float barLeft = 0f;
     private float barWidth = 0f;
+    private boolean isTop = false;
     private float fold = 0f;
     private float circleInset = 0f;
     private float[] centers = new float[0];
@@ -97,6 +100,7 @@ final class TabRow extends ViewGroup {
                 }
                 invalidate();
             });
+            cell.setTop(isTop);
             addView(cell);
         }
         selected = Math.max(0, Math.min(selected, tabs.size() - 1));
@@ -104,6 +108,41 @@ final class TabRow extends ViewGroup {
         markSelected();
         requestLayout();
         invalidate();
+    }
+
+    /** Whether the bar stands at the top, where the tabs are words of their own width. */
+    void setTop(boolean top) {
+        if (isTop == top) {
+            return;
+        }
+        isTop = top;
+        for (int index = 0; index < getChildCount(); index++) {
+            ((TabCell) getChildAt(index)).setTop(top);
+        }
+        placeTabs();
+        requestLayout();
+        invalidate();
+    }
+
+    /** Width a bar at the top takes when nothing limits it. */
+    float topWidth() {
+        float width = 2 * chrome.dp(PILL_INSET_DP);
+        for (float label : labelWidths()) {
+            width += label + chrome.dp(TOP_LABEL_PADDING_DP);
+        }
+        return width;
+    }
+
+    private float[] labelWidths() {
+        float[] labels = new float[getChildCount()];
+        for (int index = 0; index < labels.length; index++) {
+            labels[index] = ((TabCell) getChildAt(index)).labelWidth();
+        }
+        return labels;
+    }
+
+    private float pillOverlap() {
+        return isTop ? 0f : PILL_OVERLAP_DP;
     }
 
     /** The bar's place in this view while it is not folded. */
@@ -131,12 +170,10 @@ final class TabRow extends ViewGroup {
 
     private void placeTabs() {
         int count = getChildCount();
-        float[] labels = new float[count];
-        for (int index = 0; index < count; index++) {
-            labels[index] = ((TabCell) getChildAt(index)).labelWidth();
-        }
-        float inset = chrome.dp(PILL_INSET_DP + PILL_OVERLAP_DP);
-        widths = TabSpacing.widths(labels, Math.max(0f, barWidth - 2 * inset), chrome.dp(LABEL_PADDING_DP));
+        float[] labels = labelWidths();
+        float inset = chrome.dp(PILL_INSET_DP + pillOverlap());
+        float room = Math.max(0f, barWidth - 2 * inset);
+        widths = isTop ? TabSpacing.natural(labels, room) : TabSpacing.widths(labels, room, chrome.dp(LABEL_PADDING_DP));
         centers = new float[count];
         float x = barLeft + inset;
         for (int index = 0; index < count; index++) {
@@ -217,7 +254,7 @@ final class TabRow extends ViewGroup {
         if (focused < 0) {
             return;
         }
-        float half = widths[focused] / 2f + chrome.dp(PILL_OVERLAP_DP);
+        float half = widths[focused] / 2f + chrome.dp(pillOverlap());
         float inset = chrome.dp(PILL_INSET_DP);
         float radius = getHeight() / 2f - inset;
         paint.setStyle(Paint.Style.STROKE);
@@ -266,7 +303,7 @@ final class TabRow extends ViewGroup {
     }
 
     private void shapePill() {
-        float half = along(widths) / 2f + chrome.dp(PILL_OVERLAP_DP + PILL_SWELL_X_DP * press);
+        float half = along(widths) / 2f + chrome.dp(pillOverlap() + PILL_SWELL_X_DP * press);
         float inset = chrome.dp(PILL_INSET_DP - (PILL_INSET_DP + PILL_SWELL_Y_DP) * press);
         float center = along(centers);
         float radius = getHeight() / 2f - inset;
@@ -393,7 +430,7 @@ final class TabRow extends ViewGroup {
         for (int index = 0; index < getChildCount(); index++) {
             getChildAt(index)
                 .measure(
-                    MeasureSpec.makeMeasureSpec(Math.round(widths[index]), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(Math.max(0, Math.round(widths[index])), MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
                 );
         }

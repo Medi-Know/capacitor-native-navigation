@@ -18,11 +18,14 @@ import org.json.JSONObject;
  *
  * While the reader scrolls down it folds into two circles, the current tab on the left and search
  * on the right, and unfolds on the way up, as the bar of iOS does with `.onScrollDown`.
+ *
+ * In a wide window it stands in the navbar's row instead and never folds, see {@link TabPlacement}.
  */
 @SuppressLint("ViewConstructor")
 final class GlassTabbar extends ViewGroup {
 
     static final int HEIGHT_DP = 62;
+    static final int TOP_HEIGHT_DP = 44;
     private static final int CIRCLE_DP = 48;
     private static final int MARGIN_DP = 21;
     private static final int CIRCLE_MARGIN_DP = 27;
@@ -45,6 +48,7 @@ final class GlassTabbar extends ViewGroup {
     private int selected = 0;
     /** The tab search returns to; an id, since tabs come and go with the connection. */
     private String lastTab = "";
+    private boolean isTop = false;
     private float fold = 0f;
     private boolean isFolded = false;
     private ValueAnimator folding;
@@ -66,6 +70,33 @@ final class GlassTabbar extends ViewGroup {
         capsule.setOnClickListener((view) -> setFolded(false));
         searchCircle.setOnClickListener((view) -> onTabTap(searchIndex()));
         addView(row);
+    }
+
+    /** Moves the bar into the navbar's row or back to the lower edge. */
+    void setTop(boolean top) {
+        if (isTop == top) {
+            return;
+        }
+        isTop = top;
+        isFolded = false;
+        if (folding != null) {
+            folding.cancel();
+        }
+        fold = 0f;
+        row.setTop(top);
+        requestLayout();
+    }
+
+    /** Hides the tabs while the search field needs their place. */
+    void setCovered(boolean covered) {
+        for (View piece : List.of(capsule, row)) {
+            piece.setVisibility(covered ? INVISIBLE : VISIBLE);
+        }
+    }
+
+    /** Right edge of the tabs when they stand in the middle of `width`. */
+    float topEnd(float width) {
+        return (width + row.topWidth()) / 2f;
     }
 
     /** Whether the search tab is selected, so the field belongs at the top. */
@@ -226,7 +257,7 @@ final class GlassTabbar extends ViewGroup {
     }
 
     private void setFolded(boolean folded) {
-        if (isFolded == folded || (folded && searchIndex() < 0)) {
+        if (isFolded == folded || (folded && (isTop || searchIndex() < 0))) {
             return;
         }
         isFolded = folded;
@@ -245,8 +276,21 @@ final class GlassTabbar extends ViewGroup {
     // --- Layout ---
 
     private float barWidth() {
+        if (isTop) {
+            return Math.max(0f, Math.min(row.topWidth(), chrome.topBarEnd() - chrome.topBarStart()));
+        }
         float room = getMeasuredWidth() - 2 * chrome.dp(MARGIN_DP);
         return Math.min(room, chrome.dp(MAX_TAB_WIDTH_DP) * Math.max(1, entries.size()));
+    }
+
+    private float barLeft(float viewWidth, float width) {
+        return isTop
+            ? TabPlacement.left(viewWidth, width, chrome.topBarStart(), chrome.topBarEnd())
+            : (viewWidth - width) / 2f;
+    }
+
+    private int barHeightDp() {
+        return isTop ? TOP_HEIGHT_DP : HEIGHT_DP;
     }
 
     private float mix(float from, float to) {
@@ -255,13 +299,13 @@ final class GlassTabbar extends ViewGroup {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), chrome.px(HEIGHT_DP));
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), chrome.px(barHeightDp()));
         float width = barWidth();
-        float left = (getMeasuredWidth() - width) / 2f;
+        float left = barLeft(getMeasuredWidth(), width);
         row.setBar(left, width);
         row.setFold(fold, left + chrome.dp(CIRCLE_MARGIN_DP - MARGIN_DP + CIRCLE_DP / 2f));
         measurePiece(row, getMeasuredWidth(), getMeasuredHeight());
-        float height = chrome.dp(mix(HEIGHT_DP, CIRCLE_DP));
+        float height = chrome.dp(mix(barHeightDp(), CIRCLE_DP));
         measurePiece(capsule, mix(width, chrome.dp(CIRCLE_DP)), height);
         measurePiece(searchCircle, height, height);
     }
@@ -276,11 +320,12 @@ final class GlassTabbar extends ViewGroup {
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
         row.layout(0, 0, r - l, b - t);
-        float side = (r - l - barWidth()) / 2f + chrome.dp(CIRCLE_MARGIN_DP - MARGIN_DP) * fold;
+        float left = barLeft(r - l, barWidth());
+        float side = left + chrome.dp(CIRCLE_MARGIN_DP - MARGIN_DP) * fold;
         placePiece(capsule, side);
         placePiece(searchCircle, r - l - side - searchCircle.getMeasuredWidth());
         // Hidden while the capsule still lies under it, or the glass would show twice.
-        searchCircle.setVisibility(capsule.getRight() > searchCircle.getLeft() ? INVISIBLE : VISIBLE);
+        searchCircle.setVisibility(isTop || capsule.getRight() > searchCircle.getLeft() ? INVISIBLE : VISIBLE);
         capsule.setClickable(fold > 0f);
         searchCircle.setClickable(fold > 0f);
     }

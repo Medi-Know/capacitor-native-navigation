@@ -21,7 +21,7 @@ import com.getcapacitor.JSObject;
 final class GlassSearchBar extends ViewGroup {
 
     private static final int HEIGHT_DP = 44;
-    private static final int MARGIN_DP = 16;
+    static final int MARGIN_DP = 16;
     private static final int GAP_DP = 12;
     private static final int CROSS_DP = 25;
     /** Share of the bar's width the field starts with. */
@@ -128,7 +128,7 @@ final class GlassSearchBar extends ViewGroup {
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
         int height = chrome.px(HEIGHT_DP);
-        float room = width - 2 * chrome.dp(MARGIN_DP);
+        float room = width - chrome.searchStart(width) - chrome.dp(MARGIN_DP);
         float start = room * START_SHARE;
         float full = room - height - chrome.dp(GAP_DP);
         measureExactly(glass, Math.round(start + (full - start) * open), height);

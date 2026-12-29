@@ -144,6 +144,7 @@ public class NativeNavigationPlugin extends Plugin {
             updateInsetsAndNotify();
         } else {
             glassChrome.refreshTheme();
+            glassChrome.refreshPlacement();
         }
     }
 

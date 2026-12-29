@@ -33,6 +33,9 @@ final class GlassChrome extends FrameLayout {
     /** Tallest gesture bar the floating bars may rest directly on; button bars get a gap. */
     private static final int GESTURE_BAR_MAX_DP = 32;
     private static final long SHOW_MS = 280;
+    /** Least room for the search field beside tabs at the top; with less it takes their place. */
+    private static final int MIN_SEARCH_DP = 300;
+    private static final int SEARCH_GAP_DP = 12;
 
     private final Activity activity;
     private final ViewGroup root;
@@ -52,6 +55,8 @@ final class GlassChrome extends FrameLayout {
     private JSObject toolbarOptions;
     private JSObject tabbarOptions;
     private Insets systemInsets = Insets.NONE;
+    /** Whether the window is wide enough for the tabs in the navbar's row. */
+    private boolean isWide;
     private boolean isKeyboardOpen = false;
     private boolean isKeyboardMoving = false;
     private final ViewTreeObserver.OnScrollChangedListener scrollListener = this::onPageScroll;
@@ -88,11 +93,23 @@ final class GlassChrome extends FrameLayout {
         for (View bar : List.of(fade, navbar, toolbar, tabbar)) {
             bar.setVisibility(GONE);
         }
-        orderForScreenReader();
+        readPlacement();
 
         root.addView(this, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         webView.addOnLayoutChangeListener(pageListener);
         listenForInsets();
+    }
+
+    private void readPlacement() {
+        // Not this view's own size, which the keyboard changes.
+        Configuration window = activity.getResources().getConfiguration();
+        isWide = TabPlacement.isTop(window.screenWidthDp, window.screenHeightDp);
+        tabbar.setTop(isWide);
+        LayoutParams params = (LayoutParams) tabbar.getLayoutParams();
+        params.height = px(isWide ? GlassTabbar.TOP_HEIGHT_DP : GlassTabbar.HEIGHT_DP);
+        params.gravity = isWide ? Gravity.TOP : Gravity.BOTTOM;
+        tabbar.setLayoutParams(params);
+        orderForScreenReader();
     }
 
     /** Has TalkBack read the top bar before the page and the bottom bar after it, as VoiceOver does. */
@@ -104,7 +121,8 @@ final class GlassChrome extends FrameLayout {
         navbar.setAccessibilityTraversalBefore(webView.getId());
         searchBar.setAccessibilityTraversalBefore(webView.getId());
         toolbar.setAccessibilityTraversalAfter(webView.getId());
-        tabbar.setAccessibilityTraversalAfter(webView.getId());
+        tabbar.setAccessibilityTraversalBefore(isWide ? webView.getId() : View.NO_ID);
+        tabbar.setAccessibilityTraversalAfter(isWide ? View.NO_ID : webView.getId());
     }
 
     // --- What the bars need from their host ---
@@ -127,6 +145,33 @@ final class GlassChrome extends FrameLayout {
 
     GlassSearchBar searchBar() {
         return searchBar;
+    }
+
+    boolean isWide() {
+        return isWide;
+    }
+
+    private boolean hasTabsAtTop() {
+        return isWide && tabbarOptions != null;
+    }
+
+    /** Left end of the room for tabs at the top. */
+    float topBarStart() {
+        return navbar.buttonsStart();
+    }
+
+    /** Right end of the room for tabs at the top. */
+    float topBarEnd() {
+        return navbar.getMeasuredWidth() - navbar.buttonsEnd();
+    }
+
+    /** Where the search field may begin in a row of `width`: beside tabs at the top if both fit. */
+    float searchStart(int width) {
+        return hasRoomForSearch(width) ? tabbar.topEnd(width) + dp(SEARCH_GAP_DP) : dp(GlassSearchBar.MARGIN_DP);
+    }
+
+    private boolean hasRoomForSearch(int width) {
+        return hasTabsAtTop() && width - tabbar.topEnd(width) - dp(SEARCH_GAP_DP + GlassSearchBar.MARGIN_DP) >= dp(MIN_SEARCH_DP);
     }
 
     Insets systemInsets() {
@@ -177,7 +222,7 @@ final class GlassChrome extends FrameLayout {
     }
 
     private boolean hasTopBar() {
-        return navbarOptions != null || showsSearch();
+        return navbarOptions != null || showsSearch() || hasTabsAtTop();
     }
 
     private EdgeStyle edgeStyle() {
@@ -189,8 +234,14 @@ final class GlassChrome extends FrameLayout {
         boolean isSearch = showsSearch();
         searchBar.setOpen(isSearch);
         navbar.setVisibility(navbarOptions == null || isSearch ? GONE : VISIBLE);
+        navbar.setTitleCovered(hasTabsAtTop());
+        tabbar.setCovered(isWide && isSearch && !hasRoomForSearch(barRowWidth()));
         fade.setVisibility(hasTopBar() ? VISIBLE : GONE);
         fade.setStyle(edgeStyle());
+    }
+
+    private int barRowWidth() {
+        return root.getWidth() - systemInsets.left - systemInsets.right;
     }
 
     /** The user chose a tab. The field opens at once, before the page reports the new route. */
@@ -244,13 +295,29 @@ final class GlassChrome extends FrameLayout {
         if (show) {
             if (bar.getVisibility() != VISIBLE) {
                 bar.setAlpha(0f);
-                bar.setTranslationY(dp(48));
+                bar.setTranslationY(isAtTop(bar) ? -dp(48) : dp(48));
                 bar.setVisibility(VISIBLE);
             }
             bar.animate().alpha(1f).translationY(0f).setDuration(SHOW_MS).withEndAction(null).start();
             return;
         }
-        bar.animate().alpha(0f).translationY(dp(96)).setDuration(SHOW_MS).withEndAction(() -> bar.setVisibility(GONE)).start();
+        bar.animate().alpha(0f).translationY(isAtTop(bar) ? -dp(96) : dp(96)).setDuration(SHOW_MS).withEndAction(() -> bar.setVisibility(GONE)).start();
+    }
+
+    private boolean isAtTop(View bar) {
+        return bar == tabbar && isWide;
+    }
+
+    /** Moves the tabs when the window became wide or narrow: turned, split or unfolded. */
+    void refreshPlacement() {
+        boolean wasWide = isWide;
+        readPlacement();
+        if (wasWide != isWide && navbarOptions != null) {
+            navbar.render(navbarOptions);
+        }
+        showTopBar();
+        placeBars();
+        onInsetsChanged.run();
     }
 
     /** Applies the current colour scheme; the app calls it through its configuration change. */
@@ -329,7 +396,7 @@ final class GlassChrome extends FrameLayout {
         int pageTop = page[1] - own[1] - Math.round(webView.getTranslationY());
         int pageBottom = pageTop + webView.getHeight();
         int top = hasTopBar() ? systemInsets.top + px(GlassNavbar.HEIGHT_DP) - pageTop : 0;
-        int barHeight = tabbarOptions != null ? GlassTabbar.HEIGHT_DP : toolbarOptions != null ? GlassToolbar.HEIGHT_DP + TOOLBAR_LIFT_DP : 0;
+        int barHeight = tabbarOptions != null && !isWide ? GlassTabbar.HEIGHT_DP : toolbarOptions != null ? GlassToolbar.HEIGHT_DP + TOOLBAR_LIFT_DP : 0;
         int bottom = barHeight == 0 ? 0 : pageBottom - (root.getHeight() - bottomMargin() - px(barHeight));
         float density = getResources().getDisplayMetrics().density;
         return new Rect(0, Math.round(Math.max(0, top) / density), 0, Math.round(Math.max(0, bottom) / density));
@@ -349,12 +416,12 @@ final class GlassChrome extends FrameLayout {
         LayoutParams band = (LayoutParams) fade.getLayoutParams();
         band.height = systemInsets.top + px(EdgeFadeView.heightBelowStatusBar(edgeStyle()));
         fade.setLayoutParams(band);
-        for (View bar : List.of(navbar, searchBar)) {
+        for (View bar : isWide ? List.of(navbar, searchBar, tabbar) : List.of(navbar, searchBar)) {
             LayoutParams top = (LayoutParams) bar.getLayoutParams();
             top.setMargins(systemInsets.left, systemInsets.top, systemInsets.right, 0);
             bar.setLayoutParams(top);
         }
-        for (View bar : List.of(toolbar, tabbar)) {
+        for (View bar : isWide ? List.of(toolbar) : List.of(toolbar, tabbar)) {
             LayoutParams bottom = (LayoutParams) bar.getLayoutParams();
             int lift = bar == toolbar ? px(TOOLBAR_LIFT_DP) : 0;
             bottom.setMargins(systemInsets.left, 0, systemInsets.right, bottomMargin() + lift);
@@ -453,6 +520,10 @@ final class GlassChrome extends FrameLayout {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
         // An open menu keeps the place its button had before the screen turned or was split.
         post(menu::dismiss);
+        if (width != oldWidth) {
+            // Whether search fits beside the tabs depends on the width.
+            post(this::showTopBar);
+        }
     }
 
     @Override

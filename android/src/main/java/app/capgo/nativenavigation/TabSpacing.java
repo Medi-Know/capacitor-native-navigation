@@ -7,6 +7,20 @@ final class TabSpacing {
 
     private TabSpacing() {}
 
+    /** Width of each tab when every label keeps its own width and all get the same room around it. */
+    static float[] natural(float[] labels, float room) {
+        float sum = 0f;
+        for (float label : labels) {
+            sum += label;
+        }
+        float padding = (room - sum) / Math.max(1, labels.length);
+        float[] widths = new float[labels.length];
+        for (int index = 0; index < labels.length; index++) {
+            widths[index] = labels[index] + padding;
+        }
+        return widths;
+    }
+
     /**
      * Width of each tab. A label wider than its equal share less `padding` gets what it needs, and
      * the others share the rest. Without enough room for all labels every tab gets the same.

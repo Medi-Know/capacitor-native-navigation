@@ -16,7 +16,8 @@ import java.util.List;
 
 /**
  * The navigation bar: glass buttons at both ends, the title between them, no bar behind. A title
- * stands in the middle of the screen, with a subtitle it moves to the left beside the button.
+ * stands in the middle of the screen, with a subtitle it moves to the left beside the button. In a
+ * wide window it always stands in the middle, and tabs at the top take its place.
  */
 final class GlassNavbar extends ViewGroup {
 
@@ -36,6 +37,7 @@ final class GlassNavbar extends ViewGroup {
     private final LinearLayout titles;
     private final TextView title;
     private final TextView subtitle;
+    private boolean isTitleCovered = false;
 
     GlassNavbar(GlassChrome chrome) {
         super(chrome.getContext());
@@ -64,7 +66,7 @@ final class GlassNavbar extends ViewGroup {
         ChromeTheme theme = chrome.theme();
         showLine(title, options.optString("title", ""), theme.label());
         showLine(subtitle, options.optString("subtitle", ""), theme.secondaryLabel());
-        titles.setGravity(hasSubtitle() ? Gravity.START : Gravity.CENTER);
+        titles.setGravity(isTitleAside() ? Gravity.START : Gravity.CENTER);
 
         List<BarItem> leftItems = BarItem.listFrom(options.optJSONArray("leftItems"));
         JSObject backButton = options.getJSObject("backButton");
@@ -89,7 +91,34 @@ final class GlassNavbar extends ViewGroup {
 
     /** Whether this is the bar of a page below a tab; a tab's own page shows buttons only. */
     boolean hasTitle() {
-        return title.getVisibility() == VISIBLE;
+        return !isTitleCovered && title.getVisibility() == VISIBLE;
+    }
+
+    /** Leaves the title out while the tabs stand in its place. */
+    void setTitleCovered(boolean covered) {
+        isTitleCovered = covered;
+        titles.setVisibility(covered ? INVISIBLE : VISIBLE);
+        titles.setGravity(isTitleAside() ? Gravity.START : Gravity.CENTER);
+        requestLayout();
+    }
+
+    private boolean isTitleAside() {
+        return hasSubtitle() && !chrome.isWide();
+    }
+
+    /** Where the room between the buttons begins. */
+    int buttonsStart() {
+        return edge(left);
+    }
+
+    /** Width the right buttons take, with the gap before them. */
+    int buttonsEnd() {
+        return edge(right);
+    }
+
+    private int edge(View row) {
+        int width = getVisibility() == GONE ? 0 : row.getMeasuredWidth();
+        return chrome.px(MARGIN_DP) + (width == 0 ? 0 : width + chrome.px(TITLE_GAP_DP));
     }
 
     /** Whether a button leads the bar, such as the way back. */
@@ -174,7 +203,7 @@ final class GlassNavbar extends ViewGroup {
         int titleWidth = titles.getMeasuredWidth();
         int min = margin + left.getMeasuredWidth() + gap;
         int max = width - margin - right.getMeasuredWidth() - gap - titleWidth;
-        place(titles, hasSubtitle() ? min : Math.max(min, Math.min((width - titleWidth) / 2, max)));
+        place(titles, isTitleAside() ? min : Math.max(min, Math.min((width - titleWidth) / 2, max)));
     }
 
     private void place(View view, int x) {
