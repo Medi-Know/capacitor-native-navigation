@@ -11,6 +11,7 @@ import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsAnimationCompat;
 import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.JSObject;
 import java.util.List;
@@ -52,6 +53,7 @@ final class GlassChrome extends FrameLayout {
     private JSObject tabbarOptions;
     private Insets systemInsets = Insets.NONE;
     private boolean isKeyboardOpen = false;
+    private boolean isKeyboardMoving = false;
     private final ViewTreeObserver.OnScrollChangedListener scrollListener = this::onPageScroll;
     private final OnLayoutChangeListener pageListener = this::onPageLayout;
     /** The bars' sizes are fixed for this density. */
@@ -137,6 +139,11 @@ final class GlassChrome extends FrameLayout {
 
     boolean isKeyboardOpen() {
         return isKeyboardOpen;
+    }
+
+    /** Whether the keyboard slides or follows the finger of a back gesture. */
+    boolean isKeyboardMoving() {
+        return isKeyboardMoving;
     }
 
     void focusPage() {
@@ -361,6 +368,7 @@ final class GlassChrome extends FrameLayout {
             setKeyboardOpen(insets.isVisible(WindowInsetsCompat.Type.ime()));
             return insets;
         });
+        ViewCompat.setWindowInsetsAnimationCallback(this, new KeyboardMotion());
         WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(activity.getWindow().getDecorView());
         if (insets != null) {
             readSystemInsets(insets);
@@ -379,12 +387,50 @@ final class GlassChrome extends FrameLayout {
         onInsetsChanged.run();
     }
 
-    /** Closed with the system's back gesture the keyboard leaves its focus behind. */
+    /**
+     * Closed with the system's back gesture the keyboard leaves its focus behind. It counts as closed
+     * from the first move of the finger on; hiding it or moving the focus then would end the gesture.
+     */
     private void setKeyboardOpen(boolean open) {
         if (isKeyboardOpen && !open) {
-            searchBar.endEditing();
+            searchBar.leaveEditing();
         }
         isKeyboardOpen = open;
+    }
+
+    /** Knows when the keyboard has come to rest. */
+    private final class KeyboardMotion extends WindowInsetsAnimationCompat.Callback {
+
+        KeyboardMotion() {
+            super(DISPATCH_MODE_CONTINUE_ON_SUBTREE);
+        }
+
+        @Override
+        public void onPrepare(WindowInsetsAnimationCompat animation) {
+            if (isKeyboard(animation)) {
+                isKeyboardMoving = true;
+            }
+        }
+
+        @Override
+        public WindowInsetsCompat onProgress(WindowInsetsCompat insets, List<WindowInsetsAnimationCompat> running) {
+            return insets;
+        }
+
+        @Override
+        public void onEnd(WindowInsetsAnimationCompat animation) {
+            if (!isKeyboard(animation)) {
+                return;
+            }
+            isKeyboardMoving = false;
+            if (!isKeyboardOpen) {
+                searchBar.leaveEditing();
+            }
+        }
+
+        private boolean isKeyboard(WindowInsetsAnimationCompat animation) {
+            return (animation.getTypeMask() & WindowInsetsCompat.Type.ime()) != 0;
+        }
     }
 
     private void onPageLayout(View page, int l, int t, int r, int b, int oldL, int oldT, int oldR, int oldB) {

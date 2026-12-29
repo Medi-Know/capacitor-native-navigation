@@ -139,12 +139,18 @@ final class SearchField extends FrameLayout {
             return;
         }
         keyboard().hideSoftInputFromWindow(input.getWindowToken(), 0);
+        leaveEditing();
+    }
+
+    /** Gives the focus back to the page once the keyboard, which is closing by itself, is gone. */
+    void leaveEditing() {
         // Moved at once, the focus would turn the sliding keyboard into that of the page.
+        input.removeCallbacks(leaveInput);
         input.postDelayed(leaveInput, KEYBOARD_SLIDE_MS);
     }
 
     private void giveFocusBack() {
-        if (input.hasFocus() && !chrome.isKeyboardOpen()) {
+        if (input.hasFocus() && !chrome.isKeyboardOpen() && !chrome.isKeyboardMoving()) {
             input.clearFocus();
             chrome.focusPage();
         }

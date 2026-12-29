@@ -115,6 +115,10 @@ final class GlassSearchBar extends ViewGroup {
         field.endEditing();
     }
 
+    void leaveEditing() {
+        field.leaveEditing();
+    }
+
     /** Empties the field and tells the page. */
     void clear() {
         field.clear();
