@@ -53,6 +53,9 @@ final class GlassChrome extends FrameLayout {
     private Insets systemInsets = Insets.NONE;
     private boolean isKeyboardOpen = false;
     private final ViewTreeObserver.OnScrollChangedListener scrollListener = this::onPageScroll;
+    private final OnLayoutChangeListener pageListener = this::onPageLayout;
+    /** The bars' sizes are fixed for this density. */
+    private final int density;
 
     GlassChrome(Activity activity, ViewGroup root, View webView, BiConsumer<String, JSObject> emitter, Runnable onInsetsChanged) {
         super(activity);
@@ -61,6 +64,7 @@ final class GlassChrome extends FrameLayout {
         this.webView = webView;
         this.emitter = emitter;
         this.onInsetsChanged = onInsetsChanged;
+        density = getResources().getConfiguration().densityDpi;
         theme = readTheme();
         backdrop = new GlassBackdrop(root, this, webView);
         backdrop.setPageColor(theme.background());
@@ -82,14 +86,23 @@ final class GlassChrome extends FrameLayout {
         for (View bar : List.of(fade, navbar, toolbar, tabbar)) {
             bar.setVisibility(GONE);
         }
+        orderForScreenReader();
 
         root.addView(this, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        webView.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
-            if (l != oldL || t != oldT || r != oldR || b != oldB) {
-                onInsetsChanged.run();
-            }
-        });
+        webView.addOnLayoutChangeListener(pageListener);
         listenForInsets();
+    }
+
+    /** Has TalkBack read the top bar before the page and the bottom bar after it, as VoiceOver does. */
+    private void orderForScreenReader() {
+        for (View bar : List.of(navbar, searchBar, toolbar, tabbar)) {
+            // Otherwise TalkBack sees only the buttons and not the bar whose order is set here.
+            bar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        }
+        navbar.setAccessibilityTraversalBefore(webView.getId());
+        searchBar.setAccessibilityTraversalBefore(webView.getId());
+        toolbar.setAccessibilityTraversalAfter(webView.getId());
+        tabbar.setAccessibilityTraversalAfter(webView.getId());
     }
 
     // --- What the bars need from their host ---
@@ -255,6 +268,36 @@ final class GlassChrome extends FrameLayout {
         invalidate();
     }
 
+    boolean hasOtherDensity() {
+        return density != getResources().getConfiguration().densityDpi;
+    }
+
+    /** New bars in the current density with the content of these, which take their place. */
+    GlassChrome rebuilt() {
+        int place = root.indexOfChild(this);
+        String query = searchBar.query();
+        webView.removeOnLayoutChangeListener(pageListener);
+        root.removeView(this);
+        GlassChrome next = new GlassChrome(activity, root, webView, emitter, onInsetsChanged);
+        root.removeView(next);
+        root.addView(next, Math.min(place, root.getChildCount()), getLayoutParams());
+        if (tabbarOptions != null) {
+            next.setTabbar(tabbarOptions);
+        }
+        if (navbarOptions != null) {
+            next.setNavbar(navbarOptions);
+        }
+        if (toolbarOptions != null) {
+            next.setToolbar(toolbarOptions);
+        }
+        next.pageColor = pageColor;
+        next.backdrop.setPageColor(backdrop.pageColor());
+        if (!query.isEmpty()) {
+            next.searchBar.setQuery(query);
+        }
+        return next;
+    }
+
     private ChromeTheme readTheme() {
         int mode = activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         return ChromeTheme.of(mode == Configuration.UI_MODE_NIGHT_YES);
@@ -344,6 +387,12 @@ final class GlassChrome extends FrameLayout {
         isKeyboardOpen = open;
     }
 
+    private void onPageLayout(View page, int l, int t, int r, int b, int oldL, int oldT, int oldR, int oldB) {
+        if (l != oldL || t != oldT || r != oldR || b != oldB) {
+            onInsetsChanged.run();
+        }
+    }
+
     private void onPageScroll() {
         if (toolbarOptions != null) {
             toolbar.onPageScroll(webView.getScrollY());
@@ -351,6 +400,13 @@ final class GlassChrome extends FrameLayout {
         if (tabbarOptions != null) {
             tabbar.onPageScroll(webView.getScrollY());
         }
+    }
+
+    @Override
+    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        // An open menu keeps the place its button had before the screen turned or was split.
+        post(menu::dismiss);
     }
 
     @Override

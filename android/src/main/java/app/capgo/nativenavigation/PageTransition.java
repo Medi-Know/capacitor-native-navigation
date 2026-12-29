@@ -58,6 +58,16 @@ final class PageTransition {
         return backGesture;
     }
 
+    /** Starts the back gesture; false while another transition's still covers the page. */
+    boolean startBackGesture() {
+        return still == null && backGesture.start();
+    }
+
+    /** Lets go of the kept pages when memory is short. */
+    void trimMemory() {
+        stills.clear();
+    }
+
     /** Covers the page with a still of itself; false when there is nothing to capture. */
     boolean begin(String direction) {
         if (backGesture.isCommitted()) {

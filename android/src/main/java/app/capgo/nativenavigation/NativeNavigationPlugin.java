@@ -1,6 +1,7 @@
 package app.capgo.nativenavigation;
 
 import android.app.Activity;
+import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
@@ -71,6 +72,23 @@ public class NativeNavigationPlugin extends Plugin {
     private View tabbarGlassSurface;
     private GlassChrome glassChrome;
     private PageTransition pageTransition;
+    private final ComponentCallbacks2 memoryCallbacks = new ComponentCallbacks2() {
+        @Override
+        public void onTrimMemory(int level) {
+            // Leaving the app for a moment is no shortage; being in the background for long is.
+            if (level != TRIM_MEMORY_UI_HIDDEN && pageTransition != null) {
+                pageTransition.trimMemory();
+            }
+        }
+
+        @Override
+        public void onLowMemory() {
+            onTrimMemory(TRIM_MEMORY_COMPLETE);
+        }
+
+        @Override
+        public void onConfigurationChanged(Configuration newConfig) {}
+    };
     private ImageView transitionSnapshot;
     private boolean enabled = true;
     private boolean navbarVisible = false;
@@ -118,9 +136,21 @@ public class NativeNavigationPlugin extends Plugin {
     @Override
     protected void handleOnConfigurationChanged(Configuration newConfig) {
         super.handleOnConfigurationChanged(newConfig);
-        if (glassChrome != null) {
+        if (glassChrome == null) {
+            return;
+        }
+        if (glassChrome.hasOtherDensity()) {
+            glassChrome = glassChrome.rebuilt();
+            updateInsetsAndNotify();
+        } else {
             glassChrome.refreshTheme();
         }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        getContext().getApplicationContext().unregisterComponentCallbacks(memoryCallbacks);
+        super.handleOnDestroy();
     }
 
     /** Whether the bars are drawn by {@link GlassChrome}; curved bars stay with the plain path. */
@@ -515,7 +545,7 @@ public class NativeNavigationPlugin extends Plugin {
      * @return False if there is no picture of the previous page; the gesture then shows nothing.
      */
     public boolean startBackGesture() {
-        return pageTransition().backGesture().start();
+        return pageTransition().startBackGesture();
     }
 
     /** Moves the current page `share` (0 to 1) of the width to the right. */
@@ -537,6 +567,7 @@ public class NativeNavigationPlugin extends Plugin {
         if (pageTransition == null) {
             WebView webView = getBridge().getWebView();
             pageTransition = new PageTransition(webView, () -> transitionSurfaceColor(webView));
+            getContext().getApplicationContext().registerComponentCallbacks(memoryCallbacks);
         }
         return pageTransition;
     }

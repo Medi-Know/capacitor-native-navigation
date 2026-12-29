@@ -81,10 +81,11 @@ final class MenuCard extends FrameLayout {
         addView(glass);
     }
 
-    /** The width of a card in px; it grows with the system's text size, so words stay whole. */
+    /** The width of a card in px; it grows with the system's text size as far as the screen allows. */
     static int width(GlassChrome chrome) {
         float textScale = chrome.getResources().getConfiguration().fontScale;
-        return chrome.px(WIDTH_DP * Math.max(1f, Math.min(textScale, MAX_WIDENING)));
+        int room = chrome.getWidth() - chrome.systemInsets().left - chrome.systemInsets().right - 2 * chrome.px(GlassMenu.EDGE_DP);
+        return Math.max(0, Math.min(room, chrome.px(WIDTH_DP * Math.max(1f, Math.min(textScale, MAX_WIDENING)))));
     }
 
     /** Shows `entries`, under a header that leads back when `parent` is given. */

@@ -23,7 +23,7 @@ import java.util.Map;
 @SuppressLint("ViewConstructor")
 final class GlassMenu extends FrameLayout {
 
-    private static final int EDGE_DP = 27;
+    static final int EDGE_DP = 27;
     private static final int BOTTOM_GAP_DP = 12;
     /** How far a submenu lies below the top of the row that opened it. */
     private static final int SUBMENU_OFFSET_DP = -14;
@@ -60,8 +60,8 @@ final class GlassMenu extends FrameLayout {
         card = new MenuCard(chrome);
         submenu = new MenuCard(chrome);
         submenu.setVisibility(GONE);
-        addView(card, new LayoutParams(MenuCard.width(chrome), LayoutParams.WRAP_CONTENT));
-        addView(submenu, new LayoutParams(MenuCard.width(chrome), LayoutParams.WRAP_CONTENT));
+        addView(card, new LayoutParams(0, LayoutParams.WRAP_CONTENT));
+        addView(submenu, new LayoutParams(0, LayoutParams.WRAP_CONTENT));
     }
 
     /** Opens the menu of `item` over `anchor`, a button inside `bar`. */

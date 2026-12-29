@@ -39,7 +39,8 @@ android {
         unitTests.returnDefaultValues = true
     }
     lint {
-        // A call that older Android versions lack crashes there; it also stops a release build.
+        // A call that older Android versions lack crashes there. The app runs this lint with its own,
+        // so it also stops the release build of the app.
         fatal 'NewApi'
         checkReleaseBuilds = true
     }

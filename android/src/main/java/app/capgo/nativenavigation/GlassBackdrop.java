@@ -17,8 +17,9 @@ import java.util.List;
  * The live page behind the glass, blurred once and shared by all glass views.
  *
  * The page is blurred on a quarter of its size, which looks the same and leaves a sixteenth of the
- * pixels. The copy refers to the page's own render nodes and is recorded again only for frames in
- * which the page changes, so a still page costs nothing.
+ * pixels. The copy refers to the page's own render nodes, so the glass follows whatever a view below
+ * the root's children paints or how it moves, such as a page sliding under a transition, without a
+ * new recording. A still page costs nothing.
  */
 final class GlassBackdrop implements ViewTreeObserver.OnPreDrawListener {
 
@@ -177,7 +178,7 @@ final class GlassBackdrop implements ViewTreeObserver.OnPreDrawListener {
         }
     }
 
-    /** Changes with everything that moves the page without dirtying it, such as a transition. */
+    /** Changes with the size, the page colour and the root's own children, which are recorded by value. */
     private long signature() {
         long signature = webView.getScrollY();
         signature = signature * 31 + root.getWidth() * 4096L + root.getHeight();

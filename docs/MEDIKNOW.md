@@ -36,7 +36,8 @@ option the upstream bars stay, except that `setToolbar` exists only as glass.
 Things that are easy to break:
 
 - **`GlassBackdrop` always records the whole page.** Chromium keeps the tiles inside the clip it
-  was last drawn with. A node as small as a bar left blank areas in the page while scrolling.
+  was last drawn with. A node as small as a bar left blank areas in the page while scrolling. The
+  record refers to live render nodes: a page that slides or repaints shows in the glass by itself.
 - **The material is a formula, not a tint.** `GlassMaterial` holds saturation, gain and offset that
   were fitted to colours measured under the bars of the iOS app. Blur needs Android 12, the bent rim
   Android 13. Older versions get a nearly opaque fill instead.
@@ -47,7 +48,9 @@ Things that are easy to break:
   0 frames on a still page after a change.
 - **The back gesture moves stills only.** `PageStills` keeps the pictures the last two forward
   transitions took, keyed by history entry. The WebView stays covered until JavaScript has gone back
-  with a `back` transition; pages without a picture slide after the finger lets go. The app calls
+  with a `back` transition; pages without a picture slide after the finger lets go. Pictures are
+  kept from Android 14 on, where the app needs `android:enableOnBackInvokedCallback` in its manifest
+  (Android 16 does without). No gesture starts while a transition runs. The app calls
   `startBackGesture`, `moveBackGesture`, `cancelBackGesture` and `commitBackGesture`.
 - **Insets.** `--cap-native-navigation-top/bottom` are CSS px, include the system bars, and keep
   their value while the keyboard is open or the toolbar is scrolled away. The navbar's height alone
@@ -55,6 +58,12 @@ Things that are easy to break:
   it to `env(safe-area-inset-top)`. The plugin sets no inset listener on the WebView or its parent.
 - **Transitions keep the WebView visible** under a still of the old page and wait for
   `postVisualStateCallback`. `end()` removes the still from every state, and a watchdog calls it.
+- **A new density needs new bars.** Sizes are fixed when a bar is built, so `GlassChrome.rebuilt`
+  replaces them all after a change of the display size.
+- **Tab cells never draw themselves,** the row draws them. Whatever marks a single cell, such as the
+  focus of TalkBack or of a keyboard, has to invalidate the row.
+- **TalkBack** reads navbar, page, bottom bar. The order hangs on the bars being important for
+  accessibility; without that TalkBack does not see them and ignores it.
 - **SF Symbols cannot be drawn here.** An icon needs `svg` or `src`; the app adds one per symbol.
 
 Tests: `./gradlew :capgo-capacitor-native-navigation:testDebugUnitTest` from an app that includes

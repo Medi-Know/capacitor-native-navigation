@@ -118,6 +118,15 @@ final class SearchField extends FrameLayout {
         clear.setVisibility(input.length() > 0 ? VISIBLE : INVISIBLE);
     }
 
+    String query() {
+        return input.getText().toString();
+    }
+
+    void setQuery(String query) {
+        input.setText(query);
+        input.setSelection(input.length());
+    }
+
     void beginEditing() {
         input.removeCallbacks(leaveInput);
         input.requestFocus();

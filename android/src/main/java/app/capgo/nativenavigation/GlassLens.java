@@ -69,6 +69,8 @@ final class GlassLens {
 
     private final RenderNode node = new RenderNode("nativeNavigationLens");
     private String effectKey = "";
+    /** A RuntimeShader, kept as an object since Android 12 has no such class. */
+    private Object shader;
 
     /** Draws the page behind `target` into `canvas`, bent within `rim` of the edge. */
     void draw(Canvas canvas, View target, GlassBackdrop backdrop, GlassMaterial material, float cornerRadius, float rim) {
@@ -99,14 +101,16 @@ final class GlassLens {
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private static RenderEffect lens(int width, int height, GlassMaterial material, float cornerRadius, float rim) {
-        RuntimeShader shader = new RuntimeShader(SHADER);
-        shader.setFloatUniform("size", width, height);
-        shader.setFloatUniform("radius", cornerRadius);
-        shader.setFloatUniform("rim", rim);
-        shader.setFloatUniform("material", material.saturation(), material.gain(), material.offset(), material.knee());
-        shader.setFloatUniform("kneeGain", GlassMaterial.KNEE_GAIN);
-        return RenderEffect.createRuntimeShaderEffect(shader, "content");
+    private RenderEffect lens(int width, int height, GlassMaterial material, float cornerRadius, float rim) {
+        // Compiled once: the effect takes over the values set when it is created.
+        RuntimeShader lens = shader instanceof RuntimeShader compiled ? compiled : new RuntimeShader(SHADER);
+        shader = lens;
+        lens.setFloatUniform("size", width, height);
+        lens.setFloatUniform("radius", cornerRadius);
+        lens.setFloatUniform("rim", rim);
+        lens.setFloatUniform("material", material.saturation(), material.gain(), material.offset(), material.knee());
+        lens.setFloatUniform("kneeGain", GlassMaterial.KNEE_GAIN);
+        return RenderEffect.createRuntimeShaderEffect(lens, "content");
     }
 
     /** The material without its knee; a dark one gets less gain instead, so white pages stay dim. */

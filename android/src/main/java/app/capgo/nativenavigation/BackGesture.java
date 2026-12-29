@@ -118,6 +118,8 @@ final class BackGesture {
             return;
         }
         state = State.COMMITTED;
+        // The live page below is not the one the reader sees yet, so it must not get a tap.
+        cover.setClickable(true);
         hasSlidOut = false;
         handler.postDelayed(watchdog, ANSWER_TIMEOUT_MS);
         settle(1f, () -> {
@@ -173,6 +175,8 @@ final class BackGesture {
                 parent.removeView(cover);
             }
             cover = null;
+            current = null;
+            previous = null;
         }
         Runnable done = onPageReady;
         onPageReady = null;

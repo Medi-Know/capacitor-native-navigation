@@ -30,6 +30,7 @@ final class TabRow extends ViewGroup {
     /** How far a pill reaches over the tabs beside its own. */
     private static final float PILL_OVERLAP_DP = 10f;
     private static final float LABEL_PADDING_DP = 23.3f;
+    private static final float FOCUS_RING_DP = 2f;
     private static final long SLIDE_MS = 260;
     private static final long PRESS_MS = 130;
     private static final long RELEASE_MS = 260;
@@ -50,6 +51,7 @@ final class TabRow extends ViewGroup {
 
     private final GlassChrome chrome;
     private final IntConsumer onSelect;
+    private final Runnable onFocus;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path pill = new Path();
     private List<Tab> tabs = List.of();
@@ -69,10 +71,12 @@ final class TabRow extends ViewGroup {
     private float[] centers = new float[0];
     private float[] widths = new float[0];
 
-    TabRow(GlassChrome chrome, IntConsumer onSelect) {
+    /** @param onFocus Runs when the keyboard's focus reaches a tab. */
+    TabRow(GlassChrome chrome, IntConsumer onSelect, Runnable onFocus) {
         super(chrome.getContext());
         this.chrome = chrome;
         this.onSelect = onSelect;
+        this.onFocus = onFocus;
         setWillNotDraw(false);
         setClipChildren(false);
     }
@@ -87,6 +91,12 @@ final class TabRow extends ViewGroup {
             TabCell cell = new TabCell(chrome, tabs.get(index), colors);
             // For TalkBack and keyboards; fingers are handled by the row as a whole.
             cell.setOnClickListener((view) -> onSelect.accept(position));
+            cell.setOnFocusChangeListener((view, hasFocus) -> {
+                if (hasFocus) {
+                    onFocus.run();
+                }
+                invalidate();
+            });
             addView(cell);
         }
         selected = Math.max(0, Math.min(selected, tabs.size() - 1));
@@ -198,6 +208,24 @@ final class TabRow extends ViewGroup {
         canvas.scale(scale, scale, along(centers), getHeight() / 2f);
         drawTabs(canvas, true);
         canvas.restoreToCount(inside);
+        drawFocus(canvas);
+    }
+
+    /** The cells never draw themselves, so the mark of a keyboard's focus is drawn here. */
+    private void drawFocus(Canvas canvas) {
+        int focused = indexOfChild(getFocusedChild());
+        if (focused < 0) {
+            return;
+        }
+        float half = widths[focused] / 2f + chrome.dp(PILL_OVERLAP_DP);
+        float inset = chrome.dp(PILL_INSET_DP);
+        float radius = getHeight() / 2f - inset;
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(chrome.dp(FOCUS_RING_DP));
+        paint.setColor(colors.tint());
+        float left = centers[focused] - half;
+        canvas.drawRoundRect(left, inset, left + 2 * half, getHeight() - inset, radius, radius, paint);
+        paint.setStyle(Paint.Style.FILL);
     }
 
     private void drawTabs(Canvas canvas, boolean isActive) {

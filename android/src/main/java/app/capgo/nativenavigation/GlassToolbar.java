@@ -30,7 +30,7 @@ final class GlassToolbar extends LinearLayout {
     GlassToolbar(GlassChrome chrome) {
         super(chrome.getContext());
         this.chrome = chrome;
-        scroll = new ScrollDirection(chrome.px(SCROLL_THRESHOLD_DP));
+        scroll = new ScrollDirection(chrome.px(SCROLL_THRESHOLD_DP), chrome.px(GlassTabbar.JUMP_DP));
         setClipChildren(false);
         setClipToPadding(false);
         setGravity(Gravity.CENTER_VERTICAL);

@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.os.Bundle;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.View;
@@ -126,6 +127,16 @@ final class TabCell extends View {
         }
         Drawable.ConstantState state = source.drawable().getConstantState();
         return state == null ? source.drawable() : state.newDrawable(getResources()).mutate();
+    }
+
+    /** A view that never draws asks for no frame, so TalkBack's mark would stay on the last tab. */
+    @Override
+    public boolean performAccessibilityAction(int action, Bundle arguments) {
+        boolean isDone = super.performAccessibilityAction(action, arguments);
+        if (getParent() instanceof View row) {
+            row.invalidate();
+        }
+        return isDone;
     }
 
     @Override

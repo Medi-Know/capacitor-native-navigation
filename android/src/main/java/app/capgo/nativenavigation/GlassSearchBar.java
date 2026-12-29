@@ -99,6 +99,14 @@ final class GlassSearchBar extends ViewGroup {
         opening.start();
     }
 
+    String query() {
+        return field.query();
+    }
+
+    void setQuery(String query) {
+        field.setQuery(query);
+    }
+
     void beginEditing() {
         field.beginEditing();
     }

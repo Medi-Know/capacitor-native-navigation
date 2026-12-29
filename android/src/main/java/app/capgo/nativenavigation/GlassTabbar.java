@@ -28,6 +28,8 @@ final class GlassTabbar extends ViewGroup {
     private static final int CIRCLE_MARGIN_DP = 27;
     private static final int MAX_TAB_WIDTH_DP = 104;
     private static final int SCROLL_THRESHOLD_DP = 8;
+    /** More than any fling covers between two frames. */
+    static final int JUMP_DP = 400;
     private static final long FOLD_MS = 380;
 
     /** A tab as JavaScript sent it; `sourceIndex` is its position in that list. */
@@ -41,9 +43,8 @@ final class GlassTabbar extends ViewGroup {
     private List<Entry> entries = List.of();
     private String contentKey = "";
     private int selected = 0;
-    /** The tab search returns to. */
-    private int lastTab = 0;
-    private int lastScrollY = 0;
+    /** The tab search returns to; an id, since tabs come and go with the connection. */
+    private String lastTab = "";
     private float fold = 0f;
     private boolean isFolded = false;
     private ValueAnimator folding;
@@ -51,11 +52,11 @@ final class GlassTabbar extends ViewGroup {
     GlassTabbar(GlassChrome chrome) {
         super(chrome.getContext());
         this.chrome = chrome;
-        scroll = new ScrollDirection(chrome.px(SCROLL_THRESHOLD_DP));
+        scroll = new ScrollDirection(chrome.px(SCROLL_THRESHOLD_DP), chrome.px(JUMP_DP));
         setClipChildren(false);
         capsule = new GlassView(chrome);
         searchCircle = new GlassView(chrome);
-        row = new TabRow(chrome, this::onTabTap);
+        row = new TabRow(chrome, this::onTabTap, () -> setFolded(false));
         for (GlassView circle : List.of(capsule, searchCircle)) {
             circle.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             BarButtons.lightUpOnTouch(circle, circle);
@@ -103,7 +104,9 @@ final class GlassTabbar extends ViewGroup {
             setFolded(false);
         }
         selected = index;
-        lastTab = entries.get(index).tab().isSearch() ? Math.min(lastTab, entries.size() - 1) : index;
+        if (!entries.get(index).tab().isSearch()) {
+            lastTab = entries.get(index).tab().id();
+        }
         row.select(index, animated);
     }
 
@@ -208,20 +211,17 @@ final class GlassTabbar extends ViewGroup {
     /** Back to the tab search was opened from, as the X beside the iOS field does. */
     void leaveSearch() {
         if (isInSearch()) {
-            onTabTap(lastTab);
+            // Search is the last tab, so the first one is always another page.
+            onTabTap(Math.max(0, indexOf(lastTab)));
         }
     }
 
     // --- Folding ---
 
     void onPageScroll(int scrollY) {
-        // A jump is a new page taking over the scroll position, not a reader.
-        boolean isJump = Math.abs(scrollY - lastScrollY) > chrome.getHeight() / 2;
-        lastScrollY = scrollY;
-        if (isJump) {
-            scroll.reset(scrollY);
-        } else if (!isInSearch()) {
-            setFolded(scroll.update(scrollY));
+        boolean isDown = scroll.update(scrollY);
+        if (!isInSearch()) {
+            setFolded(isDown);
         }
     }
 
