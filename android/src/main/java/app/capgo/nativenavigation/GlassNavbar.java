@@ -30,6 +30,8 @@ final class GlassNavbar extends ViewGroup {
     private static final int SUBTITLE_SIZE_DP = 12;
     private static final int SEMIBOLD = 600;
     private static final int BACK_ICON_DP = 25;
+    private static final long TITLE_DELAY_MS = 160;
+    private static final long TITLE_FADE_MS = 160;
 
     private final GlassChrome chrome;
     private final LinearLayout left;
@@ -96,6 +98,11 @@ final class GlassNavbar extends ViewGroup {
 
     /** Leaves the title out while the tabs stand in its place. */
     void setTitleCovered(boolean covered) {
+        if (isTitleCovered && !covered) {
+            // The tabs still fade out over it.
+            titles.setAlpha(0f);
+            titles.animate().alpha(1f).setStartDelay(TITLE_DELAY_MS).setDuration(TITLE_FADE_MS).start();
+        }
         isTitleCovered = covered;
         titles.setVisibility(covered ? INVISIBLE : VISIBLE);
         titles.setGravity(isTitleAside() ? Gravity.START : Gravity.CENTER);

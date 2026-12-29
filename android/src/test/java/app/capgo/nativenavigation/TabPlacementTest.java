@@ -19,6 +19,8 @@ public class TabPlacementTest {
     public void phonesKeepThemAtTheBottomInBothOrientations() {
         assertFalse(TabPlacement.isTop(412, 870));
         assertFalse(TabPlacement.isTop(914, 388));
+        // A large phone with the display size "Small", measured with its system bars.
+        assertFalse(TabPlacement.isTop(1150, 527));
     }
 
     @Test

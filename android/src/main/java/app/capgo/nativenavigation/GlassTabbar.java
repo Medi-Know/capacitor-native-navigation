@@ -277,7 +277,7 @@ final class GlassTabbar extends ViewGroup {
 
     private float barWidth() {
         if (isTop) {
-            return Math.max(0f, Math.min(row.topWidth(), chrome.topBarEnd() - chrome.topBarStart()));
+            return Math.max(0f, Math.min(row.topWidth(), chrome.topBarEnd(getMeasuredWidth()) - chrome.topBarStart()));
         }
         float room = getMeasuredWidth() - 2 * chrome.dp(MARGIN_DP);
         return Math.min(room, chrome.dp(MAX_TAB_WIDTH_DP) * Math.max(1, entries.size()));
@@ -285,7 +285,7 @@ final class GlassTabbar extends ViewGroup {
 
     private float barLeft(float viewWidth, float width) {
         return isTop
-            ? TabPlacement.left(viewWidth, width, chrome.topBarStart(), chrome.topBarEnd())
+            ? TabPlacement.left(viewWidth, width, chrome.topBarStart(), chrome.topBarEnd(viewWidth))
             : (viewWidth - width) / 2f;
     }
 

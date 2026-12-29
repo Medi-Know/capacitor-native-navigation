@@ -1702,7 +1702,7 @@ public class NativeNavigationPlugin extends Plugin {
             insets.put("bottom", covered.bottom);
             insets.put("left", 0);
             insets.put("navbarHeight", covered.top);
-            insets.put("tabbarHeight", glassChrome.isTabbarShown() ? covered.bottom : 0);
+            insets.put("tabbarHeight", glassChrome.isTabbarAtBottom() ? covered.bottom : 0);
             return insets;
         }
         float density = getContext().getResources().getDisplayMetrics().density;

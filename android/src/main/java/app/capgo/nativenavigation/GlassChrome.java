@@ -93,6 +93,10 @@ final class GlassChrome extends FrameLayout {
         for (View bar : List.of(fade, navbar, toolbar, tabbar)) {
             bar.setVisibility(GONE);
         }
+        for (View bar : List.of(navbar, searchBar, toolbar, tabbar)) {
+            // Otherwise TalkBack sees only the buttons and not the bar whose order is set below.
+            bar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        }
         readPlacement();
 
         root.addView(this, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -114,10 +118,6 @@ final class GlassChrome extends FrameLayout {
 
     /** Has TalkBack read the top bar before the page and the bottom bar after it, as VoiceOver does. */
     private void orderForScreenReader() {
-        for (View bar : List.of(navbar, searchBar, toolbar, tabbar)) {
-            // Otherwise TalkBack sees only the buttons and not the bar whose order is set here.
-            bar.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
-        }
         navbar.setAccessibilityTraversalBefore(webView.getId());
         searchBar.setAccessibilityTraversalBefore(webView.getId());
         toolbar.setAccessibilityTraversalAfter(webView.getId());
@@ -160,9 +160,9 @@ final class GlassChrome extends FrameLayout {
         return navbar.buttonsStart();
     }
 
-    /** Right end of the room for tabs at the top. */
-    float topBarEnd() {
-        return navbar.getMeasuredWidth() - navbar.buttonsEnd();
+    /** Right end of the room for tabs at the top in a row of `width`; a hidden navbar has no size of its own. */
+    float topBarEnd(float width) {
+        return width - navbar.buttonsEnd();
     }
 
     /** Where the search field may begin in a row of `width`: beside tabs at the top if both fit. */
@@ -235,7 +235,12 @@ final class GlassChrome extends FrameLayout {
         searchBar.setOpen(isSearch);
         navbar.setVisibility(navbarOptions == null || isSearch ? GONE : VISIBLE);
         navbar.setTitleCovered(hasTabsAtTop());
-        tabbar.setCovered(isWide && isSearch && !hasRoomForSearch(barRowWidth()));
+        if (tabbarOptions != null) {
+            // Not while the bar leaves, or tabs that search had covered would flash up on the way.
+            tabbar.setCovered(isWide && isSearch && !hasRoomForSearch(barRowWidth()));
+        }
+        // The buttons that came or went limit the room of tabs at the top.
+        tabbar.requestLayout();
         fade.setVisibility(hasTopBar() ? VISIBLE : GONE);
         fade.setStyle(edgeStyle());
     }
@@ -402,8 +407,8 @@ final class GlassChrome extends FrameLayout {
         return new Rect(0, Math.round(Math.max(0, top) / density), 0, Math.round(Math.max(0, bottom) / density));
     }
 
-    boolean isTabbarShown() {
-        return tabbarOptions != null;
+    boolean isTabbarAtBottom() {
+        return tabbarOptions != null && !isWide;
     }
 
     private int bottomMargin() {

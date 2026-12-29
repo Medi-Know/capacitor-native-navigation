@@ -7,8 +7,8 @@ package app.capgo.nativenavigation;
 final class TabPlacement {
 
     private static final int WIDE_DP = 600;
-    /** Keeps phones held sideways out: they are wide too, but too low for a tablet's layout. */
-    private static final int HIGH_DP = 480;
+    /** Keeps phones held sideways out, large ones with a small display size too: up to about 530 dp high. */
+    private static final int HIGH_DP = 540;
 
     private TabPlacement() {}
 
